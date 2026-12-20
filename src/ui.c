@@ -353,9 +353,9 @@ static void draw_toast(void)
     if (U.toast_f <= 0) return;
     U.toast_f--;
     int w = gfx_text_w(F_MAIN, 1, U.toast) + 12;
-    gfx_fill(200 - w / 2, 214, w, 14, C_DARK);
-    gfx_frame(200 - w / 2, 214, w, 14, C_LIGHT);
-    gfx_text_c(200, 218, F_MAIN, 1, C_LIGHT, U.toast);
+    gfx_fill(200 - w / 2, 223, w, 14, C_DARK);
+    gfx_frame(200 - w / 2, 223, w, 14, C_LIGHT);
+    gfx_text_c(200, 227, F_MAIN, 1, C_LIGHT, U.toast);
 }
 
 /* ---- PLAY ------------------------------------------------------------------------ */
@@ -824,7 +824,7 @@ static void about_draw(void)
         "BY SYNTH CENTRIC. CORROSION FROM ETCH (MIT)."
     };
     for (int i = 0; i < (int)(sizeof bio / sizeof bio[0]); i++)
-        gfx_text_c(200, 86 + i * 11, F_SMALL, 1, C_LIGHT, bio[i]);
+        gfx_text_c(200, 84 + i * 11, F_SMALL, 1, C_LIGHT, bio[i]);
 }
 
 /* ---- boot, title, first run ------------------------------------------------------------ */
