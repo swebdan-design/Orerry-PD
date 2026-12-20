@@ -55,6 +55,10 @@ Effective density = density × (0.3 + 0.7 × average ring momentum) × the end f
 
 Voices: two polyBLEP oscillators (saw/square mix, ±6 cents) into a zero-delay-feedback state-variable low-pass, or sine/FM/sample oscillators. A shared ping-pong tape delay (dotted eighth, 35% feedback, 0.3 Hz wobble) feeds a Freeverb-style reverb (four combs, two all-passes, about a 10 s tail, darkened). Then a DC blocker, the speaker profile (a cut below about 120 Hz), and a soft limiter.
 
+## Built against the real SDK
+
+Playdate SDK **3.1.2** (Linux), `arm-none-eabi-gcc` 13.2.1. Built with `make`: `platform/main.c` compiled against the real `pd_api.h` with no changes, and both the device and Simulator builds have no warnings. Device `.elf` sizes: text 81,204 B, data 688 B, bss 1,339,828 B (~1.28 MB, as expected; not yet booted).
+
 ## Measured on the host
 
 * `make test`: 45,000+ checks, including every generator note in key across all six scales, the voice budgets, momentum maths, loop snapping, save round trips and LAST LIGHT ending in silence on its own.
