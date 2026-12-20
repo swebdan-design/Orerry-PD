@@ -17,8 +17,24 @@
 #include "dsp.h"
 #include "harmony.h"
 
-enum { GEN_MOTE, GEN_ORBIT, GEN_DRIFT, GEN_ECHO, GEN_CHIME };
+enum { GEN_MOTE, GEN_ORBIT, GEN_DRIFT, GEN_ECHO, GEN_CHIME,
+       GEN_ROOT, GEN_RAIN, GEN_SILT, GEN_SWELL };
 extern const char *const gen_names[ORR_GENS];
+
+/* sound parameters (SYNTH and MIXER screens): each 0..param_max[], set with
+ * CMD_PARAM a = id, b = value.  Global, kept in settings, not in pieces. */
+enum {
+    P_WAVE, P_DETUNE, P_SUB, P_RES, P_BRIGHT, P_ATTACK, P_VIBRATO, P_GLIDE,
+    P_LVL_LIVE, P_LVL_RINGS, P_LVL_GEN,                 /* + ORR_GENS levels */
+    P_REVERB = P_LVL_GEN + ORR_GENS, P_SPACE, P_DELAY, P_TIME, P_FEEDBACK,
+    P_WOBBLE, P_TONE, P_DRIVE,
+    NPARAM
+};
+#define P_SYNTH_FIRST P_WAVE
+#define P_SYNTH_N     (P_GLIDE + 1)
+#define P_MIX_FIRST   P_LVL_LIVE
+#define P_MIX_N       (NPARAM - P_LVL_LIVE)
+extern const uint8_t param_max[NPARAM], param_default[NPARAM];
 
 typedef struct {
     uint8_t deg;        /* scale degree 0..7                       */
@@ -63,7 +79,8 @@ enum {
     CMD_SAMPLE,     /* a = ring: take mic_buf as its waveform            */
     CMD_STAGE_OUT,  /* copy the piece into stage, then set stage_ready   */
     CMD_STAGE_IN,   /* replace the piece with stage                      */
-    CMD_CLEAR       /* empty the piece                                   */
+    CMD_CLEAR,      /* empty the piece                                   */
+    CMD_PARAM       /* a = P_..., b = value                              */
 };
 
 typedef struct { uint8_t cmd; int16_t a, b, c; float f, g; } cmd_t;

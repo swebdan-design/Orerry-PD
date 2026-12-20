@@ -69,10 +69,20 @@ Playdate SDK **3.1.2** (Linux), `arm-none-eabi-gcc` 13.2.1. Built with `make`: `
 * **Audio:** no gaps while playing. The sound goes quiet only while the system menu is open (the game is paused) and while the Simulator quits. That is the Simulator's behaviour, not ORRERY's; confirm on the device (phase 6).
 * **Driver notes (decided):** the Simulator opens a "test on a Playdate" notice and a mailing-list prompt on launch; the driver closes both with Escape. The system menu opens with Escape and starts on *volume*, so *view* is one row up. Its value follows the current screen, so the driver counts steps from there.
 
+## The expansion (December 2026, asked for by Synth Centric)
+
+* **Nine generators.** CHIME now starts off and plays quieter (velocity 0.055, was 0.09). New: **ROOT** (the ring chord's strongest pitch class as a bass, VT_BASS: sine plus a little second harmonic, softly saturated), **RAIN** (pizzicato rainfall on the control frame, off the sixteenth grid, with a 23-second gust cycle; VT_PIZZ), **SILT** (a pond: bursts of two to five bubbles that rise into their note, VT_BUBBLE, and sometimes a low surface bell) and **SWELL** (a slow pad, VT_PAD). Every note still passes through `harm_snap`/the ring chord; a bubble's pitch rises *into* an in-key target.
+* **Voices:** pool 12 → 14, generator budget 4 → 6. When the budget is full the *quietest* generator note is stolen (was the oldest), so a fading raindrop goes before a bass note that is still sounding. `make soak` (all nine at 10): max 12 of 14 voices, clean; host cost about 8% more than before (136× → 126× realtime). **Device CPU is still unmeasured**; if phase 4 runs short, ORR_GEN_VOICES back to 4 is the first lever after the reverb savings.
+* **SYNTH and MIXER screens** set 27 sound parameters (`P_...` in `music.h`) through one command, `CMD_PARAM`. They are global and live in `settings.bin` (now `ORS2`; `ORS1` files are migrated, keeping glide and wave). Pieces still store glide and wave for format compatibility, but loading a piece no longer changes the sound settings. Defaults reproduce the 1.0 sound exactly.
+* **FX** in `dsp_master`: the reverb return, delay send, wobble depth and feedback are now variables; TONE is a one-pole master low-pass and DRIVE a soft saturator before the limiter (two multiplies and a divide per sample).
+* **Saves:** version 2 writes a generator count; version 1 (five generators) still loads, with the four new generators off.
+* **Album scenes are unchanged:** they script the first five generators (`ORR_SCENE_GENS`) and keep the new four off.
+* **Decided myself:** ROOT on by default (it only plays once rings make a chord); RAIN, SILT and SWELL off; level 7 of 10 = unity so every part can be lifted as well as lowered; GLIDE and OSC MIX moved from SETTINGS to SYNTH (as WAVE).
+
 ## Measured on the host
 
 * `make test`: 45,000+ checks, including every generator note in key across all six scales, the voice budgets, momentum maths, loop snapping, save round trips and LAST LIGHT ending in silence on its own.
-* `make soak`: 60 minutes with all generators at full density and four rings being pushed. Never more than 10 of 12 voices, no NaN, peak −1.8 dBFS, about 138× real time on the build machine.
+* `make soak` (before the expansion): 60 minutes with all generators at full density and four rings being pushed. Never more than 10 of 12 voices, no NaN, peak −1.8 dBFS, about 138× real time on the build machine.
 
 ## To measure on hardware
 

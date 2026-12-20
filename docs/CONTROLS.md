@@ -45,6 +45,40 @@ Docking the crank hands the piece to album mode: the live voice stops taking inp
 
 Up/Down picks a generator, the crank sets its density (one step per 30°), A switches it on or off, B returns.
 
+| Generator | What it plays | At the start |
+|-----------|---------------|--------------|
+| MOTE  | sparse bell notes drifting past | on, 4 |
+| ORBIT | arpeggios of the ring chord at ring speed | off |
+| DRIFT | a slow, quiet acid line (CORROSION) | off |
+| ECHO  | answers your last phrase | on, 5 |
+| CHIME | quiet euclidean FM bells at the edges | off |
+| ROOT  | the rings' chord as bass: its strongest note, low, on the bar; on the half bar from 3, every beat from 6, with fifths from 8 | on, 4 |
+| RAIN  | pizzicato rainfall, off the grid, coming in gusts | off |
+| SILT  | a pond: something stirs the silt and a few bubbles rise, each a little higher; sometimes the surface rings | off |
+| SWELL | a slow pad that breathes in a chord tone every two bars (two from 6) | off |
+
+## SYNTH
+
+The sound of the live voice and the rings. Up/Down picks a row; Left/Right, A or the crank (one step per 20°) change it. Saved with the settings, not in pieces.
+
+| Row | Range | Default |
+|-----|-------|---------|
+| WAVE | square to saw, 0–100% | saw 70% |
+| DETUNE | second oscillator, 0–30 cents | 6 cents |
+| SUB | a sine an octave below, 0–10 | 0 |
+| RESONANCE | filter peak, 0–10 | 4 |
+| BRIGHTNESS | how far the filter opens, 0–10 (5 = as designed) | 5 |
+| ATTACK | how softly notes swell in, 0–10 (30 ms to 0.8 s) | 0 |
+| VIBRATO | about 4.5 Hz, deeper as you push, 0–10 | 0 |
+| GLIDE | 0–200 ms | 0 |
+
+## MIXER
+
+Levels, then FX, in one scrolling list. Same controls as SYNTH.
+
+* **Levels (0–10, 7 = as designed):** LIVE, RINGS, and each of the nine generators.
+* **REVERB** (how much of the room, 5), **SPACE** (how long it rings, 6), **DELAY** (send into the tape delay, 5), **DELAY TIME** (1/4, 1/2, 3/4, 1, 1½ or 2 beats, in tempo; 3/4), **FEEDBACK** (repeats, 5; tilt still nudges it), **WOBBLE** (tape wow on the repeats, 3), **TONE** (master low-pass; 10 is open), **DRIVE** (warm saturation, 0).
+
 ## ALBUM
 
 Up/Down (or the crank) picks a scene, A loads it with a crossfade from what's playing, B returns.
@@ -61,8 +95,6 @@ Up/Down picks a row; Left/Right, A or the crank change it.
 |----------|-----------------------|---------|
 | TEMPO    | 60–90 BPM             | 72      |
 | MOMENTUM | 120–240 s             | 150     |
-| GLIDE    | 0–200 ms              | 0       |
-| OSC MIX  | saw 0–100%            | 70%     |
 | TILT     | on / off              | off     |
 | MIC      | on / off              | off     |
 | SPEAKER  | auto / on / off       | auto    |
@@ -70,7 +102,7 @@ Up/Down picks a row; Left/Right, A or the crank change it.
 
 ## System menu
 
-**key** (C … B), **scale** (Minor, Dorian, Phrygian, Major pent, Minor pent, Drone) and **view** (Play, Tank, Album, Slots, Settings).
+**key** (C … B), **scale** (Minor, Dorian, Phrygian, Major pent, Minor pent, Drone) and **view** (Play, Tank, Synth, Mixer, Album, Slots, Settings).
 
 ## Tuned on the host, to confirm on hardware
 

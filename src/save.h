@@ -12,7 +12,7 @@
 
 #include "music.h"
 
-#define SAVE_VERSION 1
+#define SAVE_VERSION 2      /* 2: nine generators; version 1 (five) still loads */
 #define SAVE_MAX_BYTES (16 + 32 + ORR_RINGS * (24 + ORR_MAX_RING_FRAMES * 4 + ORR_SAMPLE_LEN * 2))
 
 /* returns bytes written (0 if buf is too small) */

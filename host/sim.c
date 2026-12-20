@@ -192,6 +192,13 @@ static int tour(const char *dir)
     /* TANK */
     ui_menu(2, VIEW_TANK); step(0, 0, 0); tap(BTN_DOWN); tap(BTN_A); crank(0, 4, 40.0f, 0);
     snap(dir, "05_tank");
+    /* SYNTH and MIXER */
+    ui_menu(2, VIEW_SYNTH); step(0, 0, 0); tap(BTN_DOWN); tap(BTN_DOWN); tap(BTN_RIGHT);
+    snap(dir, "11_synth");
+    ui_menu(2, VIEW_MIXER); step(0, 0, 0);
+    for (int i = 0; i < 11; i++) tap(BTN_DOWN);
+    snap(dir, "12_mixer");
+    tap(BTN_LEFT);
     /* ALBUM */
     ui_menu(2, VIEW_ALBUM); step(0, 0, 0); tap(BTN_DOWN); idle(10, 0);
     snap(dir, "06_album");
@@ -200,13 +207,13 @@ static int tour(const char *dir)
     snap(dir, "07_slots");
     ui_menu(2, VIEW_SETTINGS); step(0, 0, 0); tap(BTN_DOWN); tap(BTN_DOWN);
     snap(dir, "08_settings");
-    for (int i = 0; i < 5; i++) tap(BTN_DOWN);
+    for (int i = 0; i < 3; i++) tap(BTN_DOWN);
     tap(BTN_A); snap(dir, "09_about");
     /* a scene from the album, played docked */
     ui_menu(2, VIEW_ALBUM); step(0, 0, 0); tap(BTN_DOWN); tap(BTN_DOWN); tap(BTN_DOWN); tap(BTN_DOWN);
     tap(BTN_A); idle(300, 1);
     snap(dir, "10_scene_undertow");
-    printf("tour: 10 screens in %s\n", dir);
+    printf("tour: 12 screens in %s\n", dir);
     return 0;
 }
 

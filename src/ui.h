@@ -35,7 +35,7 @@ typedef struct {
     float    ax, ay;                  /* accelerometer, when enabled         */
 } ui_input_t;
 
-enum { VIEW_PLAY, VIEW_TANK, VIEW_ALBUM, VIEW_SLOTS, VIEW_SETTINGS, VIEW_COUNT };
+enum { VIEW_PLAY, VIEW_TANK, VIEW_SYNTH, VIEW_MIXER, VIEW_ALBUM, VIEW_SLOTS, VIEW_SETTINGS, VIEW_COUNT };
 extern const char *const ui_view_names[VIEW_COUNT];
 
 void ui_init(const ui_platform_t *p, uint8_t *framebuffer, uint32_t seed);

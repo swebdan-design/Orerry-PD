@@ -10,9 +10,9 @@
 #include "harmony.h"
 #include "save.h"
 
-const char *const ui_view_names[VIEW_COUNT] = { "Play", "Tank", "Album", "Slots", "Settings" };
+const char *const ui_view_names[VIEW_COUNT] = { "Play", "Tank", "Synth", "Mixer", "Album", "Slots", "Settings" };
 
-enum { S_BOOT, S_TITLE, S_INTRO, S_PLAY, S_TANK, S_ALBUM, S_SLOTS, S_SETTINGS, S_ABOUT };
+enum { S_BOOT, S_TITLE, S_INTRO, S_PLAY, S_TANK, S_ALBUM, S_SLOTS, S_SETTINGS, S_ABOUT, S_SYNTH, S_MIXER };
 
 #define HOLD_F   15     /* 500 ms */
 #define SHORT_F  12     /* 400 ms */
@@ -26,7 +26,8 @@ static const int ring_y[ORR_RINGS] = { 76, 76, 174, 174 };
 #define LIVE_Y 125
 
 typedef struct {
-    uint8_t bpm, momlen_10, glide_10, mix_10, tilt, mic, speaker, firstrun_done;
+    uint8_t bpm, momlen_10, tilt, mic, speaker, firstrun_done;
+    uint8_t param[NPARAM];     /* SYNTH and MIXER */
 } settings_t;
 
 typedef struct { uint8_t used, key, scale, rings, bars[ORR_RINGS]; uint32_t date; } slot_meta_t;
@@ -46,6 +47,7 @@ static struct {
     settings_t set;
     int dhold[4]; uint8_t dfired[4];
     int tank_sel, album_sel, slot_sel, slot_menu, slot_choice, set_sel;
+    int synth_sel, mix_sel, mix_top;
     float crank_menu;
     int pending_save;          /* slot + 1 while waiting for the stage   */
     slot_meta_t slot[4];
@@ -56,6 +58,7 @@ static struct {
     char toast[32]; int toast_f;
     float spin;                /* title ring                             */
     int accel_on;
+    int pending_settings;      /* frames until the sound settings are saved */
 } U;
 
 static uint8_t filebuf[SAVE_MAX_BYTES];
@@ -74,27 +77,34 @@ static void go(int s) { U.screen = s; U.sframes = 0; U.crank_menu = 0; }
 /* ---- settings ------------------------------------------------------------------ */
 static void settings_defaults(settings_t *s)
 {
-    s->bpm = 72; s->momlen_10 = 15; s->glide_10 = 0; s->mix_10 = 7;
+    s->bpm = 72; s->momlen_10 = 15;
     s->tilt = 0; s->mic = 0; s->speaker = 0; s->firstrun_done = 0;
+    memcpy(s->param, param_default, NPARAM);
 }
 
 static void settings_save(void)
 {
-    uint8_t b[12] = { 'O', 'R', 'S', '1' };
+    uint8_t b[4 + sizeof(settings_t)] = { 'O', 'R', 'S', '2' };
     memcpy(b + 4, &U.set, sizeof U.set);
     U.P->file_write("settings.bin", b, 4 + (int)sizeof U.set);
 }
 
 static void settings_load(void)
 {
-    uint8_t b[16];
+    uint8_t b[8 + sizeof(settings_t)];
     settings_defaults(&U.set);
     int n = U.P->file_read("settings.bin", b, sizeof b);
-    if (n == 4 + (int)sizeof U.set && memcmp(b, "ORS1", 4) == 0) memcpy(&U.set, b + 4, sizeof U.set);
+    if (n == 4 + (int)sizeof U.set && memcmp(b, "ORS2", 4) == 0) memcpy(&U.set, b + 4, sizeof U.set);
+    else if (n == 12 && memcmp(b, "ORS1", 4) == 0) {
+        /* version 1: bpm, momentum, glide, osc mix, tilt, mic, speaker, first run */
+        U.set.bpm = b[4]; U.set.momlen_10 = b[5];
+        if (b[6] <= 20) U.set.param[P_GLIDE] = b[6];
+        if (b[7] <= 10) U.set.param[P_WAVE] = b[7];
+        U.set.tilt = b[8]; U.set.mic = b[9]; U.set.speaker = b[10]; U.set.firstrun_done = b[11];
+    }
     if (U.set.bpm < 60 || U.set.bpm > 90) U.set.bpm = 72;
     if (U.set.momlen_10 < 12 || U.set.momlen_10 > 24) U.set.momlen_10 = 15;
-    if (U.set.glide_10 > 20) U.set.glide_10 = 0;
-    if (U.set.mix_10 > 10) U.set.mix_10 = 7;
+    for (int p = 0; p < NPARAM; p++) if (U.set.param[p] > param_max[p]) U.set.param[p] = param_default[p];
 }
 
 static int speaker_active(void)
@@ -108,8 +118,7 @@ static void settings_apply(void)
 {
     post(CMD_BPM, U.set.bpm, 0, 0, 0, 0);
     post(CMD_MOMLEN, U.set.momlen_10 * 10, 0, 0, 0, 0);
-    post(CMD_GLIDE, U.set.glide_10 * 10, 0, 0, 0, 0);
-    post(CMD_MIX, U.set.mix_10 * 10, 0, 0, 0, 0);
+    for (int p = 0; p < NPARAM; p++) post(CMD_PARAM, p, U.set.param[p], 0, 0, 0);
     post(CMD_SPEAKER, speaker_active(), 0, 0, 0, 0);
 }
 
@@ -189,6 +198,14 @@ static void part_spawn(const note_ev_t *e)
         p->r = RING_R + 11.0f; p->max = p->life = 45.0f; p->vx = 0.09f; break;
     case GEN_CHIME:
         p->r = RING_R + 5.0f; p->max = p->life = 18.0f; break;
+    case GEN_RAIN:                       /* a drop falling past a ring */
+        p->x = cx + (float)((int)(a * 100.0f) % 70 - 35); p->y = cy - RING_R - 14.0f;
+        p->vx = 0; p->vy = 1.6f; p->max = p->life = 18.0f; break;
+    case GEN_SILT:                       /* a bubble rising from below a ring */
+        p->x = cx + (float)((int)(a * 100.0f) % 40 - 20); p->y = cy + RING_R + 8.0f;
+        p->vx = 0; p->vy = -0.7f; p->max = p->life = 40.0f; break;
+    case GEN_ROOT:                       /* a slow pulse out from the centre */
+        p->x = LIVE_X; p->y = LIVE_Y; p->r = LIVE_R + 4.0f; p->max = p->life = 24.0f; break;
     case GEN_ECHO:
         p->x = LIVE_X; p->y = LIVE_Y;
         p->vx = (cx - LIVE_X) / 60.0f; p->vy = (cy - LIVE_Y) / 60.0f;
@@ -206,7 +223,10 @@ static void part_step(float tilt)
         p->life -= 1.0f;
         if (p->type == GEN_MOTE) { p->x += p->vx + tilt * 0.4f; p->y += p->vy; }
         else if (p->type == GEN_ORBIT) p->a += p->vx;
-        else if (p->type == GEN_ECHO) { p->x += p->vx; p->y += p->vy; }
+        else if (p->type == GEN_ECHO || p->type == GEN_RAIN || p->type == GEN_SILT) {
+            p->x += p->vx; p->y += p->vy;
+            if (p->type == GEN_SILT) p->x += sinf(p->life * 0.4f) * 0.3f;
+        }
     }
 }
 
@@ -228,6 +248,13 @@ static void part_draw(void)
             float r0 = p->r + (1.0f - p->life / p->max) * 6.0f;
             gfx_line((int)(cx + sinf(p->a) * r0), (int)(cy - cosf(p->a) * r0),
                      (int)(cx + sinf(p->a) * (r0 + 5)), (int)(cy - cosf(p->a) * (r0 + 5)), C_LIGHT);
+            break;
+        }
+        case GEN_RAIN: gfx_vline((int)p->x, (int)p->y, 3, C_LIGHT); break;
+        case GEN_SILT: gfx_circle((int)p->x, (int)p->y, p->life > 20 ? 1 : 2, 1, 0, 0, C_LIGHT); break;
+        case GEN_ROOT: {
+            int rr = (int)(p->r + (1.0f - p->life / p->max) * 30.0f);
+            gfx_circle(LIVE_X, LIVE_Y, rr, 1, 1, 6, C_LIGHT);
             break;
         }
         case GEN_ECHO:
@@ -416,7 +443,9 @@ static void play_draw(const ui_input_t *in)
 /* ---- TANK ------------------------------------------------------------------------ */
 static const char *const gen_desc[ORR_GENS] = {
     "SPARSE NOTES DRIFTING PAST", "ARPEGGIOS AT RING SPEED", "A SLOW, QUIET ACID LINE",
-    "ANSWERS YOUR LAST PHRASE", "EUCLIDEAN BELLS AT THE EDGES"
+    "ANSWERS YOUR LAST PHRASE", "EUCLIDEAN BELLS AT THE EDGES",
+    "THE RINGS' CHORD AS BASS", "PIZZICATO RAINFALL, IN GUSTS",
+    "A POND: BUBBLES RISE FROM THE SILT", "A SLOW PAD BREATHING IN"
 };
 
 static void glyph_gen(int g, int x, int y)
@@ -432,6 +461,13 @@ static void glyph_gen(int g, int x, int y)
                    gfx_hline(x + 13, y + 7, 2, C_LIGHT); break;
     case GEN_CHIME: gfx_vline(x + 8, y, 4, C_LIGHT); gfx_vline(x + 8, y + 11, 4, C_LIGHT);
                     gfx_hline(x + 1, y + 7, 4, C_LIGHT); gfx_hline(x + 12, y + 7, 4, C_LIGHT); break;
+    case GEN_ROOT: gfx_fill(x + 1, y + 10, 14, 3, C_LIGHT); gfx_fill(x + 6, y + 4, 4, 6, C_LIGHT); break;
+    case GEN_RAIN: for (int i = 0; i < 4; i++) gfx_vline(x + 2 + i * 4, y + 1 + (i * 5) % 7, 4, C_LIGHT); break;
+    case GEN_SILT: gfx_circle(x + 5, y + 9, 3, 1, 0, 0, C_LIGHT); gfx_circle(x + 11, y + 4, 2, 1, 0, 0, C_LIGHT);
+                   gfx_hline(x, y + 14, 16, C_LIGHT); break;
+    case GEN_SWELL:
+        for (int i = 0; i < 16; i++) gfx_pixel(x + i, y + 12 - (int)(sinf((float)i * 0.2f) * 9.0f), C_LIGHT);
+        break;
     }
 }
 
@@ -453,19 +489,19 @@ static void tank_input(const ui_input_t *in)
 static void tank_draw(void)
 {
     const view_t *v = music_view(U.M);
-    title_bar("TANK", "5 GENERATORS", "B BACK");
+    title_bar("TANK", "9 GENERATORS", "B BACK");
     for (int g = 0; g < ORR_GENS; g++) {
-        int y = 24 + g * 41;
-        if (g == U.tank_sel) gfx_frame(10, y, 380, 36, C_LIGHT);
-        glyph_gen(g, 22, y + 10);
-        gfx_text(52, y + 9, F_MAIN, 2, C_LIGHT, gen_names[g]);
-        gfx_text(52, y + 26, F_SMALL, 1, C_LIGHT, gen_desc[g]);
+        int y = 18 + g * 24;
+        if (g == U.tank_sel) gfx_frame(10, y, 380, 23, C_LIGHT);
+        glyph_gen(g, 18, y + 4);
+        gfx_text(44, y + 4, F_MAIN, 1, C_LIGHT, gen_names[g]);
+        gfx_text(44, y + 14, F_SMALL, 1, C_LIGHT, gen_desc[g]);
         for (int b = 0; b < 10; b++) {
             int x = 238 + b * 10;
-            gfx_frame(x, y + 11, 8, 13, C_LIGHT);
-            if (v->gen_on[g] && b < v->gen_dens[g]) gfx_fill(x + 2, y + 13, 4, 9, C_LIGHT);
+            gfx_frame(x, y + 5, 8, 13, C_LIGHT);
+            if (v->gen_on[g] && b < v->gen_dens[g]) gfx_fill(x + 2, y + 7, 4, 9, C_LIGHT);
         }
-        gfx_text_r(380, y + 14, F_MAIN, 1, C_LIGHT, v->gen_on[g] ? "ON" : "OFF");
+        gfx_text_r(380, y + 8, F_MAIN, 1, C_LIGHT, v->gen_on[g] ? "ON" : "OFF");
     }
 }
 
@@ -605,19 +641,123 @@ static void slots_draw(void)
     if (U.pending_save) gfx_text_c(200, 226, F_MAIN, 1, C_LIGHT, "SAVING...");
 }
 
+/* ---- SYNTH and MIXER: lists of sound parameters ------------------------------------------ */
+static const char *param_name(int p)
+{
+    static const char *const n[NPARAM] = {
+        "WAVE", "DETUNE", "SUB", "RESONANCE", "BRIGHTNESS", "ATTACK", "VIBRATO", "GLIDE",
+        "LIVE", "RINGS", 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        "REVERB", "SPACE", "DELAY", "DELAY TIME", "FEEDBACK", "WOBBLE", "TONE", "DRIVE"
+    };
+    if (p >= P_LVL_GEN && p < P_LVL_GEN + ORR_GENS) return gen_names[p - P_LVL_GEN];
+    return n[p];
+}
+
+static const char *param_help(int p)
+{
+    switch (p) {
+    case P_WAVE: return "SQUARE TO SAW";
+    case P_DETUNE: return "THE SECOND OSCILLATOR, 0-30 CENTS";
+    case P_SUB: return "A SINE AN OCTAVE BELOW";
+    case P_RES: return "THE FILTER'S PEAK";
+    case P_BRIGHT: return "HOW FAR THE FILTER OPENS";
+    case P_ATTACK: return "HOW SOFTLY NOTES SWELL IN";
+    case P_VIBRATO: return "GENTLE PITCH WAVER, DEEPER AS YOU PUSH";
+    case P_GLIDE: return "SLIDE BETWEEN NOTES";
+    case P_REVERB: return "HOW MUCH OF THE ROOM YOU HEAR";
+    case P_SPACE: return "HOW LONG THE ROOM RINGS";
+    case P_DELAY: return "HOW MUCH GOES INTO THE TAPE DELAY";
+    case P_TIME: return "IN BEATS, IN TIME WITH THE TEMPO";
+    case P_FEEDBACK: return "HOW MANY REPEATS";
+    case P_WOBBLE: return "TAPE WOW ON THE REPEATS";
+    case P_TONE: return "DARKENS EVERYTHING; 10 IS OPEN";
+    case P_DRIVE: return "WARM SATURATION";
+    default: return "LEVEL; 7 IS AS DESIGNED";
+    }
+}
+
+static void param_value(int p, char *out, int n)
+{
+    int v = U.set.param[p];
+    static const char *const beats[6] = { "1/4", "1/2", "3/4", "1", "1 1/2", "2" };
+    switch (p) {
+    case P_WAVE: snprintf(out, (size_t)n, "SAW %d%%", v * 10); return;
+    case P_GLIDE: snprintf(out, (size_t)n, "%d MS", v * 10); return;
+    case P_DETUNE: snprintf(out, (size_t)n, "%d CENTS", v * 3); return;
+    case P_TIME: snprintf(out, (size_t)n, "%s BEAT", beats[v % 6]); return;
+    default: break;
+    }
+    if (p >= P_LVL_GEN && p < P_LVL_GEN + ORR_GENS && !music_view(U.M)->gen_on[p - P_LVL_GEN])
+        snprintf(out, (size_t)n, "%d  (OFF)", v);
+    else snprintf(out, (size_t)n, "%d", v);
+}
+
+static void param_change(int p, int d)
+{
+    int v = (int)U.set.param[p] + d;
+    if (v < 0) v = 0;
+    if (v > param_max[p]) v = param_max[p];
+    if (v == U.set.param[p]) return;
+    U.set.param[p] = (uint8_t)v;
+    post(CMD_PARAM, p, v, 0, 0, 0);
+    U.pending_settings = 45;                 /* saved 1.5 s after the last change */
+}
+
+static void params_input(const ui_input_t *in, int first, int n, int *sel)
+{
+    post(CMD_INPUT, 0, U.octave, 0, 0, 0);
+    if (in->pushed & BTN_B) { go(S_PLAY); return; }
+    if (in->pushed & BTN_UP) *sel = (*sel + n - 1) % n;
+    if (in->pushed & BTN_DOWN) *sel = (*sel + 1) % n;
+    int p = first + *sel;
+    if (in->pushed & BTN_LEFT) param_change(p, -1);
+    if (in->pushed & BTN_RIGHT) param_change(p, 1);
+    if (in->pushed & BTN_A) param_change(p, U.set.param[p] >= param_max[p] ? -param_max[p] : 1);
+    U.crank_menu += in->crank;
+    while (U.crank_menu >= 20.0f) { U.crank_menu -= 20.0f; param_change(p, 1); }
+    while (U.crank_menu <= -20.0f) { U.crank_menu += 20.0f; param_change(p, -1); }
+}
+
+#define PROWS 9
+static void params_draw(const char *title, const char *mid, int first, int n, int sel)
+{
+    title_bar(title, mid, "B BACK");
+    int top = sel - PROWS / 2;
+    if (top > n - PROWS) top = n - PROWS;
+    if (top < 0) top = 0;
+    for (int r = 0; r < PROWS && top + r < n; r++) {
+        int i = top + r, p = first + i;
+        int y = 20 + r * 21;
+        int s = i == sel, c = s ? C_DARK : C_LIGHT;
+        if (s) gfx_fill(10, y, 380, 18, C_LIGHT);
+        /* a heading where the FX start */
+        if (p == P_REVERB && !s) gfx_hline(10, y - 2, 380, C_LIGHT);
+        gfx_text(20, y + 5, F_MAIN, 1, c, param_name(p));
+        int mx = param_max[p], v = U.set.param[p];
+        int w = 120, bx = 150;
+        gfx_frame(bx, y + 5, w, 8, c);
+        gfx_fill(bx + 2, y + 7, (w - 4) * v / mx, 4, c);
+        char t[24]; param_value(p, t, sizeof t);
+        gfx_text_r(380, y + 5, F_MAIN, 1, c, t);
+    }
+    if (top > 0) gfx_text_c(200, 16, F_SMALL, 1, C_LIGHT, "^");
+    if (top + PROWS < n) gfx_text_c(200, 208, F_SMALL, 1, C_LIGHT, "v");
+    gfx_hline(0, 214, GFX_W, C_LIGHT);
+    gfx_text_c(200, 222, F_SMALL, 1, C_LIGHT, param_help(first + sel));
+}
+
 /* ---- SETTINGS / ABOUT ------------------------------------------------------------------ */
-#define NSET 8
+#define NSET 6
+#define SET_ABOUT 5
 static void set_change(int row, int d)
 {
     settings_t *s = &U.set;
     switch (row) {
     case 0: s->bpm = (uint8_t)orr_clampf((float)(s->bpm + d), 60, 90); break;
     case 1: s->momlen_10 = (uint8_t)orr_clampf((float)(s->momlen_10 + d), 12, 24); break;
-    case 2: s->glide_10 = (uint8_t)orr_clampf((float)(s->glide_10 + d), 0, 20); break;
-    case 3: s->mix_10 = (uint8_t)orr_clampf((float)(s->mix_10 + d), 0, 10); break;
-    case 4: s->tilt = !s->tilt; break;
-    case 5: s->mic = !s->mic; break;
-    case 6: s->speaker = (uint8_t)((s->speaker + 3 + d) % 3); break;
+    case 2: s->tilt = !s->tilt; break;
+    case 3: s->mic = !s->mic; break;
+    case 4: s->speaker = (uint8_t)((s->speaker + 3 + d) % 3); break;
     default: return;
     }
     settings_apply();
@@ -632,15 +772,15 @@ static void settings_input(const ui_input_t *in)
     if (in->pushed & BTN_DOWN) U.set_sel = (U.set_sel + 1) % NSET;
     if (in->pushed & BTN_LEFT) set_change(U.set_sel, -1);
     if (in->pushed & BTN_RIGHT) set_change(U.set_sel, 1);
-    if (in->pushed & BTN_A) { if (U.set_sel == 7) go(S_ABOUT); else set_change(U.set_sel, 1); }
+    if (in->pushed & BTN_A) { if (U.set_sel == SET_ABOUT) go(S_ABOUT); else set_change(U.set_sel, 1); }
     U.crank_menu += in->crank;
-    while (U.crank_menu >= 30.0f) { U.crank_menu -= 30.0f; if (U.set_sel < 4) set_change(U.set_sel, 1); }
-    while (U.crank_menu <= -30.0f) { U.crank_menu += 30.0f; if (U.set_sel < 4) set_change(U.set_sel, -1); }
+    while (U.crank_menu >= 30.0f) { U.crank_menu -= 30.0f; if (U.set_sel < 2) set_change(U.set_sel, 1); }
+    while (U.crank_menu <= -30.0f) { U.crank_menu += 30.0f; if (U.set_sel < 2) set_change(U.set_sel, -1); }
 }
 
 static void settings_draw(void)
 {
-    static const char *names[NSET] = { "TEMPO", "MOMENTUM", "GLIDE", "OSC MIX", "TILT", "MIC", "SPEAKER", "ABOUT" };
+    static const char *names[NSET] = { "TEMPO", "MOMENTUM", "TILT", "MIC", "SPEAKER", "ABOUT" };
     static const char *spk[3] = { "AUTO", "ON", "OFF" };
     title_bar("SETTINGS", NULL, "B BACK");
     for (int i = 0; i < NSET; i++) {
@@ -649,12 +789,10 @@ static void settings_draw(void)
         switch (i) {
         case 0: snprintf(v, sizeof v, "%d BPM", U.set.bpm); break;
         case 1: snprintf(v, sizeof v, "%d S", U.set.momlen_10 * 10); break;
-        case 2: snprintf(v, sizeof v, "%d MS", U.set.glide_10 * 10); break;
-        case 3: snprintf(v, sizeof v, "SAW %d%%", U.set.mix_10 * 10); break;
-        case 4: snprintf(v, sizeof v, "%s", U.set.tilt ? "ON" : "OFF"); break;
-        case 5: snprintf(v, sizeof v, "%s", U.set.mic ? "ON" : "OFF"); break;
-        case 6: snprintf(v, sizeof v, "%s", spk[U.set.speaker % 3]); break;
-        case 7: snprintf(v, sizeof v, "A"); break;
+        case 2: snprintf(v, sizeof v, "%s", U.set.tilt ? "ON" : "OFF"); break;
+        case 3: snprintf(v, sizeof v, "%s", U.set.mic ? "ON" : "OFF"); break;
+        case 4: snprintf(v, sizeof v, "%s", spk[U.set.speaker % 3]); break;
+        case 5: snprintf(v, sizeof v, "A"); break;
         }
         int sel = i == U.set_sel;
         if (sel) gfx_fill(10, y, 380, 22, C_LIGHT);
@@ -755,7 +893,7 @@ void ui_menu(int item, int value)
     else if (item == 2) {
         U.menu_view = value;
         if (U.screen < S_PLAY) return;
-        static const int map[VIEW_COUNT] = { S_PLAY, S_TANK, S_ALBUM, S_SLOTS, S_SETTINGS };
+        static const int map[VIEW_COUNT] = { S_PLAY, S_TANK, S_SYNTH, S_MIXER, S_ALBUM, S_SLOTS, S_SETTINGS };
         if (value >= 0 && value < VIEW_COUNT) {
             if (map[value] == S_SLOTS) slot_meta_load();
             go(map[value]);
@@ -767,6 +905,7 @@ int ui_menu_sync(int *key, int *scale, int *view)
 {
     const view_t *v = music_view(U.M);
     int vv = U.screen == S_TANK ? VIEW_TANK : U.screen == S_ALBUM ? VIEW_ALBUM :
+             U.screen == S_SYNTH ? VIEW_SYNTH : U.screen == S_MIXER ? VIEW_MIXER :
              U.screen == S_SLOTS ? VIEW_SLOTS : (U.screen == S_SETTINGS || U.screen == S_ABOUT) ? VIEW_SETTINGS : VIEW_PLAY;
     int ch = v->key != U.menu_key || v->scale != U.menu_scale || vv != U.menu_view;
     U.menu_key = v->key; U.menu_scale = v->scale; U.menu_view = vv;
@@ -776,6 +915,7 @@ int ui_menu_sync(int *key, int *scale, int *view)
 
 void ui_pause(void)
 {
+    if (U.pending_settings) { U.pending_settings = 0; settings_save(); }
     if (U.screen < S_PLAY || U.pending_save) return;
     /* immediately: on exit there may be no next frame.  The audio callback may
      * touch a ring meanwhile; at worst one frame of a gesture is torn. */
@@ -841,11 +981,14 @@ void ui_frame(const ui_input_t *in)
     case S_ALBUM: album_input(in); if (U.screen == S_ALBUM) album_draw(in); break;
     case S_SLOTS: slots_input(in); if (U.screen == S_SLOTS) slots_draw(); break;
     case S_SETTINGS: settings_input(in); if (U.screen == S_SETTINGS) settings_draw(); break;
+    case S_SYNTH: params_input(in, P_SYNTH_FIRST, P_SYNTH_N, &U.synth_sel); if (U.screen == S_SYNTH) params_draw("SYNTH", "LIVE AND RINGS", P_SYNTH_FIRST, P_SYNTH_N, U.synth_sel); break;
+    case S_MIXER: params_input(in, P_MIX_FIRST, P_MIX_N, &U.mix_sel); if (U.screen == S_MIXER) params_draw("MIXER", "LEVELS AND FX", P_MIX_FIRST, P_MIX_N, U.mix_sel); break;
     case S_ABOUT:
         post(CMD_INPUT, 0, U.octave, 0, 0, 0);
         about_draw();
         if (in->pushed & (BTN_A | BTN_B)) go(S_SETTINGS);
         break;
     }
+    if (U.pending_settings && --U.pending_settings == 0) settings_save();
     draw_toast();
 }

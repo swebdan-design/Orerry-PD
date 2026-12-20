@@ -5,7 +5,16 @@
 #include "music.h"
 #include "corrosion.h"
 
-const char *const gen_names[ORR_GENS] = { "MOTE", "ORBIT", "DRIFT", "ECHO", "CHIME" };
+const char *const gen_names[ORR_GENS] = { "MOTE", "ORBIT", "DRIFT", "ECHO", "CHIME",
+                                          "ROOT", "RAIN", "SILT", "SWELL" };
+
+/*                                         WAVE DET SUB RES BRI ATK VIB GLIDE */
+const uint8_t param_max[NPARAM]     = { 10, 10, 10, 10, 10, 10, 10, 20,
+    10, 10,  10, 10, 10, 10, 10, 10, 10, 10, 10,     /* levels: live, rings, gens */
+    10, 10, 10, 5, 10, 10, 10, 10 };                 /* REV SPACE DLY TIME FB WOB TONE DRIVE */
+const uint8_t param_default[NPARAM] = { 7, 2, 0, 4, 5, 0, 0, 0,
+    7, 7,  7, 7, 7, 7, 7, 7, 7, 7, 7,
+    5, 6, 5, 2, 5, 3, 10, 0 };
 
 #define LIVE_ID   4
 #define CMDQ      128
@@ -43,7 +52,7 @@ struct music {
     volatile uint32_t eh, et;
     /* settings */
     int key, scale, bpm, octave;
-    float mom_len_s, glide_s, osc_mix, tilt_x, tilt_y;
+    float mom_len_s, glide_s, osc_mix, tilt_x, tilt_y, dly_beats;
     /* the live voice */
     float crank_acc;
     int   layer, live_on, live_layer;
@@ -72,6 +81,12 @@ struct music {
     int   drift_step, drift_prev_slide;
     float drift_level;
     int   chime_k, chime_n, chime_rot;
+    voice_t *root_v, *swell_v;
+    int   root_midi;
+    float rain_ph;
+    int   silt_burst, silt_wait, silt_note;
+    /* SYNTH */
+    float detune_ratio, sub_lvl, res, bright, attack_s, vib, fb_base;
     /* echo */
     echo_note_t ph[16];
     int   ph_n, ph_start, ph_quiet, ph_answered;
@@ -167,14 +182,15 @@ static void chan_frame(music_t *m, chan_t *c, int id, int deg, int oct, float e,
         v->type = VT_DRONE;
         v->gen_id = (uint8_t)(100 + id);
         v->freq = v->freq_target = hz;
-        v->detune = 1.0035f;                               /* about 6 cents     */
+        v->detune = m->detune_ratio;                       /* 6 cents by default */
         v->mix = m->osc_mix;
-        v->res = 0.4f;
+        v->res = m->res;
+        v->sub = sample ? 0.0f : m->sub_lvl;
         v->gain = 0.0f;
-        v->gain_k = 1.0f - expf(-1.0f / (0.03f * ORR_SR));
+        v->gain_k = 1.0f - expf(-1.0f / (m->attack_s * ORR_SR));
         v->glide = 1.0f;
         v->pan = id == LIVE_ID ? 0.0f : (id & 1 ? 0.35f : -0.35f);
-        v->cut = 300.0f * powf(20.0f, e) * cut_mul;
+        v->cut = 300.0f * powf(20.0f, e) * cut_mul * m->bright;
         if (sample) {
             v->sample = sample; v->sample_len = ORR_SAMPLE_LEN;
             v->sample_base_hz = 261.63f;
@@ -184,10 +200,14 @@ static void chan_frame(music_t *m, chan_t *c, int id, int deg, int oct, float e,
     voice_t *v = c->v;
     /* legato (rocking) and the slow pitch wander glide; glide setting too */
     float gl = m->glide_s > 0.001f ? m->glide_s : 0.006f;
+    if (m->vib > 0.0f) {                     /* VIBRATO: about 4.5 Hz, deeper as you push */
+        if (gl < 0.03f) gl = 0.03f;
+        hz *= 1.0f + m->vib * (0.3f + 0.7f * e) * sinf((float)m->frame * (ORR_TAU * 4.5f / ORR_FPS) + (float)id);
+    }
     v->glide = 1.0f - expf(-1.0f / (gl * ORR_SR));
     v->freq_target = hz;
     v->gain_target = energy_gain(e) * gain_mul * 0.42f;
-    v->cut_target = 300.0f * powf(20.0f, e) * cut_mul;
+    v->cut_target = 300.0f * powf(20.0f, e) * cut_mul * m->bright;
     v->send = 0.35f + 0.45f * e * gain_mul;
     c->deg = deg; c->oct = oct; c->energy = e;
     c->level = e * gain_mul;
@@ -434,8 +454,99 @@ static void gen_chime(music_t *m)
     if (orr_randf(&m->rng) > 0.2f + eff * 0.08f) return;
     int pc = chord_pc(m);
     int midi = harm_snap(m->key, m->scale, 84 + ((pc - 84 % 12) + 12) % 12);
-    dsp_note(&m->dsp, VT_FMBELL, harm_midi_hz((float)midi), 0.09f, pan_rand(m), GEN_CHIME);
+    dsp_note(&m->dsp, VT_FMBELL, harm_midi_hz((float)midi), 0.055f, pan_rand(m), GEN_CHIME);
     ev_push(m, GEN_CHIME, nearest_ring(m), pc, 100);
+}
+
+/* ROOT: the rings' chord becomes the bass.  The strongest pitch class of the
+ * ring chord, low, on the bar; more often (and with its fifth) as it rises. */
+static int root_alive(music_t *m) { return m->root_v && m->root_v->type == VT_BASS && m->root_v->gen_id == GEN_ROOT; }
+static void gen_root(music_t *m)
+{
+    float eff = eff_density(m, GEN_ROOT);
+    if (eff <= 0 || !m->chord.npcs) {
+        if (root_alive(m) && !m->root_v->releasing) dsp_release(m->root_v, 1.2f);
+        if (eff <= 0) m->root_v = NULL;
+        return;
+    }
+    int t = (int)(m->tick16 % 16);
+    int play = t == 0 || (eff >= 3.0f && t == 8) || (eff >= 6.0f && t % 4 == 0);
+    int fifth = eff >= 8.0f && (t == 6 || t == 14) && orr_randf(&m->rng) < 0.5f;
+    if (!play && !fifth) return;
+    int pc = m->chord.pcs[0];
+    int midi = harm_snap(m->key, m->scale, 36 + ((pc - 36 % 12) + 12) % 12);
+    if (fifth) midi = harm_snap(m->key, m->scale, midi + 7);
+    else if (t != 0 && midi == m->root_midi && orr_randf(&m->rng) < 0.3f)
+        midi = harm_snap(m->key, m->scale, midi + 12);   /* an octave lift now and then */
+    if (root_alive(m)) dsp_release(m->root_v, 0.06f);
+    float vel = 0.2f + orr_randf(&m->rng) * 0.05f;
+    m->root_v = dsp_note(&m->dsp, VT_BASS, harm_midi_hz((float)midi), vel, 0.0f, GEN_ROOT);
+    if (!fifth) m->root_midi = midi;
+    ev_push(m, GEN_ROOT, -1, midi % 12, 100);
+}
+
+/* RAIN: pizzicato rainfall, off the grid, in gusts.  Runs on the control frame. */
+static void gen_rain(music_t *m)
+{
+    float eff = eff_density(m, GEN_RAIN);
+    if (eff <= 0) return;
+    m->rain_ph += 1.0f / (ORR_FPS * 23.0f);              /* a gust every ~23 s */
+    if (m->rain_ph >= 1.0f) m->rain_ph -= 1.0f;
+    float gust = 0.55f + 0.45f * sinf(m->rain_ph * ORR_TAU);
+    if (orr_randf(&m->rng) >= eff * 0.045f * gust) return;
+    int pc = chord_pc(m);
+    int oct = 6 + orr_randn(&m->rng, 2);
+    int midi = harm_snap(m->key, m->scale, 12 * oct + pc);
+    float vel = 0.09f + orr_randf(&m->rng) * 0.13f;
+    float pan = (orr_randf(&m->rng) - 0.5f) * 1.8f;
+    dsp_note(&m->dsp, VT_PIZZ, harm_midi_hz((float)midi), vel, pan, GEN_RAIN);
+    ev_push(m, GEN_RAIN, orr_randn(&m->rng, ORR_RINGS), midi % 12, (int)(vel * 900));
+}
+
+/* SILT: a pond.  Now and then something stirs the silt and a few bubbles
+ * rise, each a little higher; sometimes the surface rings. */
+static void gen_silt(music_t *m)
+{
+    float eff = eff_density(m, GEN_SILT);
+    if (eff <= 0) { m->silt_burst = 0; return; }
+    if (m->silt_burst > 0) {
+        if (--m->silt_wait > 0) return;
+        m->silt_note = harm_step(m->key, m->scale, m->silt_note, 1 + orr_randn(&m->rng, 2));
+        float vel = 0.07f + orr_randf(&m->rng) * 0.05f;
+        dsp_note(&m->dsp, VT_BUBBLE, harm_midi_hz((float)m->silt_note), vel,
+                 (orr_randf(&m->rng) - 0.5f) * 1.0f, GEN_SILT);
+        ev_push(m, GEN_SILT, nearest_ring(m), m->silt_note % 12, 80);
+        m->silt_wait = 2 + orr_randn(&m->rng, 6);
+        if (--m->silt_burst == 0 && orr_randf(&m->rng) < 0.35f) {
+            int pc = chord_pc(m);
+            int midi = harm_snap(m->key, m->scale, 48 + pc);
+            dsp_note(&m->dsp, VT_BELL, harm_midi_hz((float)midi), 0.05f, 0.0f, GEN_SILT);
+        }
+        return;
+    }
+    if (orr_randf(&m->rng) >= eff * 0.007f) return;
+    m->silt_burst = 2 + orr_randn(&m->rng, 4);
+    m->silt_wait = 1;
+    m->silt_note = harm_snap(m->key, m->scale, 55 + orr_randn(&m->rng, 12));
+}
+
+/* SWELL: a slow pad that breathes in a chord tone every two bars */
+static void gen_swell(music_t *m)
+{
+    float eff = eff_density(m, GEN_SWELL);
+    if (eff <= 0) return;
+    if (m->tick16 % 32 != 0) return;
+    if (orr_randf(&m->rng) >= 0.3f + eff * 0.07f) return;
+    if (m->swell_v && m->swell_v->type == VT_PAD && m->swell_v->gen_id == GEN_SWELL)
+        dsp_release(m->swell_v, 3.0f);
+    int pc = chord_pc(m);
+    int midi = harm_snap(m->key, m->scale, 55 + ((pc - 55 % 12) + 12) % 12);
+    m->swell_v = dsp_note(&m->dsp, VT_PAD, harm_midi_hz((float)midi), 0.075f, -0.3f, GEN_SWELL);
+    ev_push(m, GEN_SWELL, -1, midi % 12, 60);
+    if (eff >= 6.0f) {
+        int up = harm_step(m->key, m->scale, midi, 2);
+        dsp_note(&m->dsp, VT_PAD, harm_midi_hz((float)up), 0.055f, 0.3f, GEN_SWELL);
+    }
 }
 
 /* ECHO listens on the control frame */
@@ -622,7 +733,7 @@ static void scene_load(music_t *m, int idx)
     const scene_t *s = &orr_scenes[idx];
     for (int i = 0; i < ORR_RINGS; i++) ring_clear(m, i);
     m->key = s->key; m->scale = s->scale; m->bpm = s->bpm;
-    m->dsp.dly_time_s = 0.75f * 60.0f / (float)m->bpm;
+    m->dsp.dly_time_s = m->dly_beats * 60.0f / (float)m->bpm;
     static piece_t sp;                       /* not the stage: the update loop may own it */
     scene_to_piece(s, &sp);
     for (int i = 0; i < s->nrings && i < ORR_RINGS; i++) {
@@ -653,6 +764,7 @@ static void scene_frame(music_t *m)
     float t = b->sec > a->sec ? (m->scene_t - a->sec) / (float)(b->sec - a->sec) : 0.0f;
     t = orr_clampf(t, 0, 1);
     for (int g = 0; g < ORR_GENS; g++) {
+        if (g >= ORR_SCENE_GENS) { m->gen_on[g] = 0; continue; }   /* scenes script the first five */
         if (a->dens[g] < 0 && b->dens[g] < 0) { m->gen_on[g] = 0; continue; }
         float da = a->dens[g] < 0 ? 0 : a->dens[g], db = b->dens[g] < 0 ? 0 : b->dens[g];
         m->gen_on[g] = 1;
@@ -701,9 +813,7 @@ static void stage_in(music_t *m)
     m->octave = p->octave;
     memcpy(m->gen_on, p->gen_on, ORR_GENS);
     memcpy(m->gen_dens, p->gen_dens, ORR_GENS);
-    m->glide_s = p->glide_ms * 0.001f;
-    m->osc_mix = p->osc_mix * 0.01f;
-    m->dsp.dly_time_s = 0.75f * 60.0f / (float)m->bpm;
+    m->dsp.dly_time_s = m->dly_beats * 60.0f / (float)m->bpm;
     for (int i = 0; i < ORR_RINGS; i++) {
         piece_ring_t *pr = &p->ring[i];
         if (!pr->used || pr->nframes == 0 || pr->nframes > ORR_MAX_RING_FRAMES) continue;
@@ -719,6 +829,38 @@ static void stage_in(music_t *m)
 }
 
 void music_snapshot_now(music_t *m) { stage_out(m); m->stage_ready = 0; }
+
+/* ---- sound parameters ----------------------------------------------------------------- */
+static void param_set(music_t *m, int id, int val)
+{
+    if (id < 0 || id >= NPARAM) return;
+    float v = orr_clampf((float)val, 0, (float)param_max[id]);
+    dsp_t *d = &m->dsp;
+    static const float beats[6] = { 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f };
+    switch (id) {
+    case P_WAVE: m->osc_mix = v * 0.1f; break;
+    case P_DETUNE: m->detune_ratio = powf(2.0f, v * 3.0f / 1200.0f); break;
+    case P_SUB: m->sub_lvl = v * 0.1f; break;
+    case P_RES: m->res = v * 0.09f; break;
+    case P_BRIGHT: m->bright = powf(2.0f, (v - 5.0f) / 2.5f); break;
+    case P_ATTACK: m->attack_s = 0.03f + v * v * 0.008f; break;
+    case P_VIBRATO: m->vib = v * 0.0012f; break;
+    case P_GLIDE: m->glide_s = v * 0.01f; break;
+    case P_LVL_LIVE: d->lvl_live = v / 7.0f; break;
+    case P_LVL_RINGS: d->lvl_rings = v / 7.0f; break;
+    case P_REVERB: d->rev_mix = v / 5.0f; break;
+    case P_SPACE: d->rev_fb = 0.90f + v * 0.012f; break;
+    case P_DELAY: d->dly_send = v * 0.12f; break;
+    case P_TIME: m->dly_beats = beats[(int)v]; d->dly_time_s = m->dly_beats * 60.0f / (float)m->bpm; break;
+    case P_FEEDBACK: m->fb_base = v * 0.07f; d->dly_fb = m->fb_base; break;
+    case P_WOBBLE: d->wobble = v * 0.0005f; break;
+    case P_TONE: d->tone = v >= 10.0f ? 1.0f : 1.0f - expf(-ORR_TAU * 700.0f * powf(16.0f, v / 10.0f) / ORR_SR); break;
+    case P_DRIVE: d->drive = v * 0.1f; break;
+    default:
+        if (id >= P_LVL_GEN && id < P_LVL_GEN + ORR_GENS) d->lvl_gen[id - P_LVL_GEN] = v / 7.0f;
+        break;
+    }
+}
 
 /* ---- commands ------------------------------------------------------------------------ */
 static void do_cmd(music_t *m, const cmd_t *c)
@@ -758,7 +900,7 @@ static void do_cmd(music_t *m, const cmd_t *c)
     case CMD_SCALE: m->scale = ((c->a % SC_COUNT) + SC_COUNT) % SC_COUNT; drift_compose(m); break;
     case CMD_BPM:
         m->bpm = (int)orr_clampf((float)c->a, 60, 90);
-        m->dsp.dly_time_s = 0.75f * 60.0f / (float)m->bpm;
+        m->dsp.dly_time_s = m->dly_beats * 60.0f / (float)m->bpm;
         break;
     case CMD_MOMLEN: m->mom_len_s = orr_clampf((float)c->a, 120, 240); break;
     case CMD_GLIDE: m->glide_s = orr_clampf((float)c->a, 0, 200) * 0.001f; break;
@@ -766,7 +908,7 @@ static void do_cmd(music_t *m, const cmd_t *c)
     case CMD_SPEAKER: m->dsp.speaker = c->a ? 1.0f : 0.0f; break;
     case CMD_TILT:
         m->tilt_x = orr_clampf(c->f, -1, 1); m->tilt_y = orr_clampf(c->g, -1, 1);
-        m->dsp.dly_fb = 0.35f + 0.1f * m->tilt_y;
+        m->dsp.dly_fb = orr_clampf(m->fb_base + 0.1f * m->tilt_y, 0.0f, 0.8f);
         break;
     case CMD_GEN_ON: if (c->a >= 0 && c->a < ORR_GENS) m->gen_on[c->a] = (uint8_t)(c->b != 0); break;
     case CMD_GEN_DENS: if (c->a >= 0 && c->a < ORR_GENS) m->gen_dens[c->a] = (uint8_t)orr_clampf((float)c->b, 0, 10); break;
@@ -785,6 +927,7 @@ static void do_cmd(music_t *m, const cmd_t *c)
     case CMD_CLEAR:
         for (int i = 0; i < ORR_RINGS; i++) ring_clear(m, i);
         m->scene = -1; break;
+    case CMD_PARAM: param_set(m, c->a, c->b); break;
     default: break;
     }
 }
@@ -803,6 +946,8 @@ static void control_frame(music_t *m)
         echo_listen(m, m->call_onset, m->call_deg, m->call_oct, m->call_e);
     m->call_onset = 0; m->call_e = 0;
     echo_play(m);
+    gen_rain(m);
+    gen_silt(m);
 
     /* endings: no ring moving and no input for 20 s */
     int any = 0;
@@ -859,6 +1004,8 @@ static void sixteenth(music_t *m)
     gen_orbit(m, avgm);
     gen_drift(m);
     gen_chime(m);
+    gen_root(m);
+    gen_swell(m);
     m->tick16++;
 }
 
@@ -868,9 +1015,15 @@ void music_init(music_t *m, uint32_t seed)
     dsp_init(&m->dsp);
     m->rng.s = seed ? seed : 0x5EEDu;
     m->key = 2; m->scale = SC_DORIAN; m->bpm = 72; m->octave = 0;
-    m->mom_len_s = 150.0f; m->glide_s = 0.0f; m->osc_mix = 0.7f;
+    m->mom_len_s = 150.0f;
+    m->dly_beats = 0.75f;
+    for (int p = 0; p < NPARAM; p++) param_set(m, p, param_default[p]);
     m->gen_on[GEN_MOTE] = 1;  m->gen_dens[GEN_MOTE] = 4;
-    m->gen_on[GEN_CHIME] = 1; m->gen_dens[GEN_CHIME] = 3;
+    m->gen_on[GEN_CHIME] = 0; m->gen_dens[GEN_CHIME] = 3;   /* off at the start */
+    m->gen_on[GEN_ROOT] = 1;  m->gen_dens[GEN_ROOT] = 4;    /* the rings' chord as bass */
+    m->gen_on[GEN_RAIN] = 0;  m->gen_dens[GEN_RAIN] = 4;
+    m->gen_on[GEN_SILT] = 0;  m->gen_dens[GEN_SILT] = 4;
+    m->gen_on[GEN_SWELL] = 0; m->gen_dens[GEN_SWELL] = 4;
     m->gen_on[GEN_ORBIT] = 0; m->gen_dens[GEN_ORBIT] = 5;
     m->gen_on[GEN_DRIFT] = 0; m->gen_dens[GEN_DRIFT] = 3;
     m->gen_on[GEN_ECHO] = 1;  m->gen_dens[GEN_ECHO] = 5;
@@ -881,7 +1034,7 @@ void music_init(music_t *m, uint32_t seed)
     m->end_fade = 1.0f;
     m->frame_left = ORR_FRAME_SAMPLES;
     m->s16_left = 0;
-    m->dsp.dly_time_s = 0.75f * 60.0f / (float)m->bpm;
+    m->dsp.dly_time_s = m->dly_beats * 60.0f / (float)m->bpm;
     for (int i = 0; i < ORR_RINGS; i++) m->ring[i].ch.deg = -1;
     piece_new(m);
     m->mote_last = 72;

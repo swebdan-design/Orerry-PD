@@ -32,6 +32,7 @@ int save_write(const piece_t *p, uint32_t date, uint8_t *buf, int cap)
     int start = w.n;
     w32(&w, date);
     w8(&w, p->key); w8(&w, p->scale); w8(&w, p->bpm); w8(&w, (uint8_t)p->octave);
+    w8(&w, ORR_GENS);
     for (int g = 0; g < ORR_GENS; g++) { w8(&w, p->gen_on[g]); w8(&w, p->gen_dens[g]); }
     w8(&w, p->glide_ms); w8(&w, p->osc_mix);
     for (int i = 0; i < ORR_RINGS; i++) {
@@ -63,7 +64,7 @@ int save_read(piece_t *p, uint32_t *date, const uint8_t *buf, int len)
     if (len < 14 || memcmp(buf, "ORRY", 4) != 0) return 0;
     rd_t r = { buf, 4, len, 0 };
     int ver = r16(&r);
-    if (ver != SAVE_VERSION) return 0;
+    if (ver != 1 && ver != SAVE_VERSION) return 0;
     uint32_t plen = r32(&r);
     int start = r.n;
     if (plen > (uint32_t)(len - start - 4)) return 0;
@@ -76,7 +77,12 @@ int save_read(piece_t *p, uint32_t *date, const uint8_t *buf, int len)
     if (date) *date = d;
     p->key = (uint8_t)(r8(&r) % 12); p->scale = (uint8_t)r8(&r); p->bpm = (uint8_t)r8(&r);
     p->octave = (int8_t)r8(&r);
-    for (int g = 0; g < ORR_GENS; g++) { p->gen_on[g] = (uint8_t)r8(&r); p->gen_dens[g] = (uint8_t)r8(&r); }
+    int ng = ver == 1 ? 5 : r8(&r);
+    for (int g = 0; g < ng; g++) {
+        int on = r8(&r), dn = r8(&r);
+        if (g < ORR_GENS) { p->gen_on[g] = (uint8_t)(on != 0); p->gen_dens[g] = (uint8_t)(dn > 10 ? 10 : dn); }
+    }
+    if (ver == 1) for (int g = 5; g < ORR_GENS; g++) p->gen_dens[g] = 4;   /* older pieces: new generators off */
     p->glide_ms = (uint8_t)r8(&r); p->osc_mix = (uint8_t)r8(&r);
     for (int i = 0; i < ORR_RINGS; i++) {
         piece_ring_t *pr = &p->ring[i];

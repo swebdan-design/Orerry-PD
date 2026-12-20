@@ -17,7 +17,11 @@ enum {
     VT_PLUCK,   /* ORBIT: square through a fast-decay filter envelope        */
     VT_ACID,    /* DRIFT: saw, resonant LP, slow accent envelope, slides     */
     VT_ECHO,    /* ECHO: the drone timbre, darker, with its own envelope     */
-    VT_FMBELL   /* CHIME: two-operator FM bell, 3 s release                  */
+    VT_FMBELL,  /* CHIME: two-operator FM bell, 3 s release                  */
+    VT_BASS,    /* ROOT: sine and a little second harmonic, warm saturation  */
+    VT_PIZZ,    /* RAIN: pizzicato, a bright pluck gone in a quarter second  */
+    VT_BUBBLE,  /* SILT: sine that rises into its note, like a bubble        */
+    VT_PAD      /* SWELL: detuned saws, slow attack, slow filter             */
 };
 
 typedef struct {
@@ -40,6 +44,8 @@ typedef struct {
     float    lp, bp;                     /* SVF state                        */
     float    pan;                        /* -1..1                            */
     float    send;                       /* reverb/delay send 0..1           */
+    float    sub;                        /* drone: sub-oscillator level 0..1  */
+    float    level;                      /* mixer gain for this voice        */
 
     const int16_t *sample;               /* mic sample as oscillator, or NULL */
     int      sample_len;
@@ -52,6 +58,14 @@ typedef struct {
     float   rev_fb, rev_damp; /* reverb feedback and damping                 */
     float   dly_time_s, dly_fb; /* delay time (seconds) and feedback         */
     float   master;           /* master gain                                  */
+    /* the mixer: levels per part (0..1.5), read once per block per voice  */
+    float   lvl_live, lvl_rings, lvl_gen[ORR_GENS];
+    /* FX */
+    float   rev_mix;          /* reverb return 0..2 (1 = as designed)         */
+    float   dly_send;         /* delay input 0..1.2                           */
+    float   wobble;           /* tape wobble depth, seconds                   */
+    float   tone;             /* master low-pass coefficient (1 = open)       */
+    float   drive;            /* 0..1 soft saturation before the limiter      */
 } dsp_t;
 
 void     dsp_init(dsp_t *d);

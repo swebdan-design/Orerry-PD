@@ -243,6 +243,69 @@ static void test_echo_answers(void)
     CHECK(answers >= 3, "ECHO answers most phrases at full density (%d of 6)", answers);
 }
 
+/* the expansion: CHIME starts off, every generator speaks on its own, the
+ * sound parameters stay in range, and version-1 saves still load */
+static void test_expansion(void)
+{
+    music_t *m = music_get();
+    music_init(m, 77);
+    frame(m);
+    CHECK(!music_view(m)->gen_on[GEN_CHIME], "CHIME is off at the start");
+    CHECK(music_view(m)->gen_on[GEN_ROOT], "ROOT is on at the start");
+    dsp_t *d = (dsp_t *)m;
+    static const int types[ORR_GENS] = { VT_BELL, VT_PLUCK, VT_ACID, VT_ECHO, VT_FMBELL,
+                                         VT_BASS, VT_PIZZ, VT_BUBBLE, VT_PAD };
+    for (int g = 0; g < ORR_GENS; g++) {
+        if (g == GEN_ECHO) continue;                    /* answers phrases: tested below */
+        music_init(m, 300 + (uint32_t)g);
+        for (int h = 0; h < ORR_GENS; h++) post(m, CMD_GEN_ON, h, h == g, 0, 0);
+        post(m, CMD_GEN_DENS, g, 8, 0, 0);
+        record_ring(m, 120, 0);
+        int seen = 0;
+        for (int f = 0; f < 30 * 30 && !seen; f++) {
+            post(m, CMD_INPUT, 0, 0, 0, 0); frame(m);
+            for (int i = 0; i < ORR_VOICES; i++) if (d->v[i].type == types[g] && d->v[i].gen_id == g) seen = 1;
+        }
+        CHECK(seen, "%s plays on its own", gen_names[g]);
+    }
+    /* parameters: extremes never blow up the output */
+    music_init(m, 78);
+    for (int p = 0; p < NPARAM; p++) post(m, CMD_PARAM, p, 99, 0, 0);
+    for (int g = 0; g < ORR_GENS; g++) { post(m, CMD_GEN_ON, g, 1, 0, 0); post(m, CMD_GEN_DENS, g, 10, 0, 0); }
+    record_ring(m, 120, 1);
+    int finite = 1;
+    for (int f = 0; f < 30 * 20; f++) {
+        crank_frame(m, f / 30 % 4, (f / 7) % 2 ? -20.0f : 20.0f);
+        for (int i = 0; i < ORR_FRAME_SAMPLES; i++) if (L[i] == 32767 || L[i] == -32768) finite = 0;
+    }
+    CHECK(finite, "every parameter at maximum stays inside full scale");
+    for (int p = 0; p < NPARAM; p++) {
+        CHECK(param_default[p] <= param_max[p], "parameter %d default in range", p);
+        post(m, CMD_PARAM, p, 0, 0, 0);
+    }
+    for (int f = 0; f < 30 * 5; f++) crank_frame(m, 0, 15.0f);
+    CHECK(1, "every parameter at zero runs");
+    /* a version-1 save (five generators) still loads, new generators off */
+    static piece_t a, b;
+    static uint8_t buf[SAVE_MAX_BYTES];
+    memset(&a, 0, sizeof a);
+    a.key = 4; a.scale = 1; a.bpm = 70;
+    for (int g = 0; g < ORR_GENS; g++) { a.gen_on[g] = 1; a.gen_dens[g] = 6; }
+    int n = save_write(&a, 1, buf, sizeof buf);
+    /* rewrite as version 1: drop the generator count and the last four pairs */
+    int gs = 10 + 4 + 4;                         /* header, date, key/scale/bpm/oct */
+    memmove(buf + gs, buf + gs + 1, (size_t)(n - gs - 1)); n -= 1;
+    memmove(buf + gs + 10, buf + gs + 18, (size_t)(n - gs - 18)); n -= 8;
+    buf[4] = 1; buf[5] = 0;
+    uint32_t plen = (uint32_t)(n - 10 - 4);
+    buf[6] = (uint8_t)plen; buf[7] = (uint8_t)(plen >> 8); buf[8] = (uint8_t)(plen >> 16); buf[9] = (uint8_t)(plen >> 24);
+    uint32_t sum = save_fnv(buf + 10, (int)plen);
+    memcpy(buf + 10 + plen, &sum, 4);
+    CHECK(save_read(&b, NULL, buf, n), "a version-1 save loads");
+    CHECK(b.key == 4 && b.gen_on[GEN_CHIME] && b.gen_dens[GEN_MOTE] == 6, "version-1 fields");
+    CHECK(!b.gen_on[GEN_ROOT] && !b.gen_on[GEN_SWELL], "version-1 pieces leave the new generators off");
+}
+
 int main(void)
 {
     test_degree_grid();
@@ -253,6 +316,7 @@ int main(void)
     test_momentum();
     test_generators_in_key();
     test_save_roundtrip();
+    test_expansion();
     test_scenes();
     test_echo_answers();
     printf("%d checks, %d failures\n", checks, fails);

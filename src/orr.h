@@ -20,9 +20,10 @@
 #define ORR_BLOCK       32                     /* samples per DSP block   */
 
 #define ORR_RINGS       4
-#define ORR_GENS        5
-#define ORR_VOICES      12
-#define ORR_GEN_VOICES  4
+#define ORR_GENS        9
+#define ORR_SCENE_GENS  5          /* album scenes script the first five    */
+#define ORR_VOICES      14
+#define ORR_GEN_VOICES  6
 
 #define ORR_MAX_RING_FRAMES 960    /* 8 bars at 60 BPM, 30 frames a second */
 #define ORR_SAMPLE_LEN  11025      /* 0.25 s of microphone                */

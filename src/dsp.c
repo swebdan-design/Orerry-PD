@@ -42,7 +42,7 @@ static int   dly_w;
 static float dly_ph, dly_lp[2];
 
 static float lim_g = 1.0f;
-static float spk_lp[2];
+static float spk_lp[2], tone_lp[2];
 static float dc_x[2], dc_y[2];
 
 void dsp_init(dsp_t *d)
@@ -58,12 +58,16 @@ void dsp_init(dsp_t *d)
     dly_w = 0; dly_ph = 0; dly_lp[0] = dly_lp[1] = 0;
     lim_g = 1.0f;
     spk_lp[0] = spk_lp[1] = 0;
+    tone_lp[0] = tone_lp[1] = 0;
     dc_x[0] = dc_x[1] = dc_y[0] = dc_y[1] = 0;
     d->rev_fb = 0.972f;           /* about a 10 s tail                      */
     d->rev_damp = 0.45f;          /* darkened above ~5 kHz                  */
     d->dly_time_s = 0.625f;       /* dotted eighth at 72 BPM                */
     d->dly_fb = 0.35f;
     d->master = 2.4f;
+    d->lvl_live = d->lvl_rings = 1.0f;
+    for (int g = 0; g < ORR_GENS; g++) d->lvl_gen[g] = 1.0f;
+    d->rev_mix = 1.0f; d->dly_send = 0.6f; d->wobble = 0.0015f; d->tone = 1.0f; d->drive = 0.0f;
 }
 
 voice_t *dsp_alloc(dsp_t *d, int is_gen)
@@ -72,11 +76,16 @@ voice_t *dsp_alloc(dsp_t *d, int is_gen)
     for (int i = 0; i < ORR_VOICES; i++)
         if (d->v[i].type == VT_FREE) { best = &d->v[i]; break; }
     if (is_gen && dsp_active_gen(d) >= ORR_GEN_VOICES) {
-        /* the generator budget is full: steal the oldest generator note */
+        /* the generator budget is full: steal the quietest generator note
+         * (so a fading raindrop goes before a bass note that is still sounding) */
         best = NULL;
-        for (int i = 0; i < ORR_VOICES; i++)
-            if (d->v[i].type != VT_FREE && d->v[i].is_gen &&
-                (!best || d->v[i].age > best->age)) best = &d->v[i];
+        float bq = 1e9f;
+        for (int i = 0; i < ORR_VOICES; i++) {
+            voice_t *v = &d->v[i];
+            if (v->type == VT_FREE || !v->is_gen) continue;
+            float q = v->env * v->gain * (v->releasing == 1 ? 0.25f : 1.0f);
+            if (q < bq) { bq = q; best = v; }
+        }
     }
     if (!best) {
         /* pool full: steal the oldest releasing voice, else the oldest gen */
@@ -96,6 +105,7 @@ voice_t *dsp_alloc(dsp_t *d, int is_gen)
     best->cut = best->cut_target = 1000.0f;
     best->send = 0.5f;
     best->env = 0.0f;
+    best->level = 1.0f;
     return best;
 }
 
@@ -155,6 +165,20 @@ voice_t *dsp_note(dsp_t *d, int type, float hz, float vel, float pan, int gen_id
     case VT_FMBELL:
         v->env_att = 1.0f - tc(0.001f); v->env_rel = tc(3.0f / 4.6f);
         v->fenv = 1.0f; v->fenv_dec = tc(0.6f); v->send = 0.8f; break;
+    case VT_BASS:
+        v->env_att = 1.0f - tc(0.012f); v->env_rel = tc(1.8f / 4.6f);
+        v->send = 0.15f; v->pan = 0.0f; break;
+    case VT_PIZZ:
+        v->env_att = 1.0f - tc(0.0015f); v->env_rel = tc(0.22f / 4.6f);
+        v->cut = v->cut_target = 700.0f; v->fenv = 1.0f; v->fenv_dec = tc(0.05f);
+        v->fenv_amt = 4200.0f; v->res = 0.2f; v->mix = 0.6f; v->send = 0.7f; break;
+    case VT_BUBBLE:
+        v->env_att = 1.0f - tc(0.003f); v->env_rel = tc(0.16f / 4.6f);
+        v->freq = hz * 0.55f; v->glide = 1.0f - tc(0.035f); v->send = 0.65f; break;
+    case VT_PAD:
+        v->env_att = 1.0f - tc(0.5f); v->env_rel = tc(4.5f / 4.6f);
+        v->cut = 250.0f; v->cut_target = 1400.0f; v->res = 0.15f; v->mix = 1.0f;
+        v->detune = 1.006f; v->send = 0.85f; break;
     default: break;
     }
     return v;
@@ -165,6 +189,8 @@ static void voice_run(voice_t *v, float *L, float *R, float *SL, float *SR, int 
 {
     const float inv_sr = 1.0f / ORR_SR;
     float pl = 0.5f * (1.0f - v->pan), pr = 0.5f * (1.0f + v->pan);
+    float lv = v->level;
+    pl *= lv; pr *= lv;
     float sl = pl * v->send, sr = pr * v->send;
     int one_shot = v->type != VT_DRONE;
     for (int i = 0; i < n; i++) {
@@ -186,6 +212,17 @@ static void voice_run(voice_t *v, float *L, float *R, float *SL, float *SR, int 
             s = sin01(wrap01(p + 4.0f)) * 0.7f;
             v->ph1 = wrap01(v->ph1 + dt);
             v->phm = wrap01(v->phm + dt * 3.5f);
+            break;
+        }
+        case VT_BASS: {
+            float a = sin01(v->ph1) + 0.22f * sin01(wrap01(v->ph1 * 2.0f));
+            s = a / (1.0f + 0.35f * fabsf(a));
+            v->ph1 = wrap01(v->ph1 + dt);
+            break;
+        }
+        case VT_BUBBLE: {
+            s = sin01(v->ph1) * 0.8f;
+            v->ph1 = wrap01(v->ph1 + dt);
             break;
         }
         default: {
@@ -213,6 +250,10 @@ static void voice_run(voice_t *v, float *L, float *R, float *SL, float *SR, int 
                 v->ph2 = wrap01(v->ph2 + dt2);
             }
             float x = (s1 + s2) * 0.5f;
+            if (v->sub > 0.0f) {                     /* sub-oscillator, an octave down */
+                x += sin01(v->phm) * v->sub * 0.6f;
+                v->phm = wrap01(v->phm + dt * 0.5f);
+            }
             /* state-variable low-pass */
             float fc = v->cut + v->fenv * v->fenv_amt;
             if (v->fenv_amt > 0) v->fenv *= v->fenv_dec;
@@ -261,8 +302,14 @@ void dsp_render(dsp_t *d, float *L, float *R, int n)
 {
     memset(sendL, 0, sizeof(float) * n);
     memset(sendR, 0, sizeof(float) * n);
-    for (int i = 0; i < ORR_VOICES; i++)
-        if (d->v[i].type != VT_FREE) voice_run(&d->v[i], L, R, sendL, sendR, n);
+    for (int i = 0; i < ORR_VOICES; i++) {
+        voice_t *v = &d->v[i];
+        if (v->type == VT_FREE) continue;
+        /* the mixer: generators by id; drones are rings (100..103) or live (104) */
+        v->level = v->gen_id < ORR_GENS ? d->lvl_gen[v->gen_id] :
+                   v->gen_id == 104 ? d->lvl_live : d->lvl_rings;
+        voice_run(v, L, R, sendL, sendR, n);
+    }
 }
 
 void dsp_master(dsp_t *d, const float *L, const float *R,
@@ -276,7 +323,7 @@ void dsp_master(dsp_t *d, const float *L, const float *R,
         float wet[2];
         /* tape delay with a gentle wobble, feeding the reverb */
         dly_ph += 0.3f / ORR_SR; if (dly_ph >= 1.0f) dly_ph -= 1.0f;
-        float wob = 0.0015f * ORR_SR * sin01(dly_ph);
+        float wob = d->wobble * ORR_SR * sin01(dly_ph);
         float rd = (float)dly_w - (float)dly_len - wob;
         while (rd < 0) rd += DLY_MAX;
         int r0 = (int)rd; float rf = rd - (float)r0;
@@ -288,7 +335,7 @@ void dsp_master(dsp_t *d, const float *L, const float *R,
             dout[c] = dly_lp[c];
         }
         for (int c = 0; c < 2; c++)
-            dly_buf[c][dly_w] = in[c] * 0.6f + dout[1 - c] * d->dly_fb;   /* ping-pong */
+            dly_buf[c][dly_w] = in[c] * d->dly_send + dout[1 - c] * d->dly_fb;   /* ping-pong */
         if (++dly_w >= DLY_MAX) dly_w = 0;
         for (int c = 0; c < 2; c++) {
             float x = (in[c] + dout[c] * 0.7f) * 0.18f;
@@ -315,7 +362,7 @@ void dsp_master(dsp_t *d, const float *L, const float *R,
                 ap_pos[c][k] = p;
                 acc = y;
             }
-            wet[c] = acc + dout[c] * 0.35f;
+            wet[c] = acc * d->rev_mix + dout[c] * 0.35f;
         }
         float o[2] = { L[i] + wet[0], R[i] + wet[1] };
         for (int c = 0; c < 2; c++) {
@@ -326,6 +373,13 @@ void dsp_master(dsp_t *d, const float *L, const float *R,
             spk_lp[c] += (o[c] - spk_lp[c]) * spk_k;
             o[c] -= spk_lp[c] * 0.7f * d->speaker;
             o[c] *= d->master;
+            /* TONE: a gentle master low-pass; DRIVE: warm saturation */
+            tone_lp[c] += (o[c] - tone_lp[c]) * d->tone;
+            o[c] = tone_lp[c];
+            if (d->drive > 0.0f) {
+                float k = 1.0f + 3.0f * d->drive;
+                o[c] = o[c] * k / (1.0f + fabsf(o[c]) * k) * (1.0f + 0.5f * d->drive);
+            }
         }
         /* soft limiter: fast attack, slow release, then a gentle clip */
         float pk = fabsf(o[0]) > fabsf(o[1]) ? fabsf(o[0]) : fabsf(o[1]);
