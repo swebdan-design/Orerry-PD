@@ -1,5 +1,5 @@
 /*
- * ORRERY -- a Synth Centric release
+ * ORRERY -- by Synth Centric
  * The engine.  See music.h for how the two contexts meet.
  */
 #include "music.h"

@@ -1,5 +1,5 @@
 /*
- * ORRERY -- a Synth Centric release
+ * ORRERY -- by Synth Centric
  * A tiny 1-bit renderer straight into the Playdate's frame layout:
  * 400 x 240, 52 bytes a row, most significant bit leftmost, 1 = light.
  * Portable: the host tools draw the same frames into PNGs.

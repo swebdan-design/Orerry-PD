@@ -1,5 +1,5 @@
 /*
- * ORRERY -- a Synth Centric release
+ * ORRERY -- by Synth Centric
  * The save-slot format: a versioned little-endian binary with a checksum.
  * It stores what was played (ring gestures, momentum, tuning, samples, key,
  * scale, tempo, generator settings), never any random state: there are no

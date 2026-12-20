@@ -1,5 +1,5 @@
 /*
- * ORRERY -- a Synth Centric release
+ * ORRERY -- by Synth Centric
  * The save-slot format.
  */
 #include "save.h"

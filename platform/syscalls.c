@@ -1,5 +1,5 @@
 /*
- * ORRERY -- a Synth Centric release (from ETCH CRANK)
+ * ORRERY -- by Synth Centric (from ETCH CRANK)
  * newlib's system calls, failing cleanly on the device: ORRERY saves through
  * the SDK's file API (playdate->file), never stdio.  The Simulator uses the
  * host's.  Copied from ETCH CRANK, which ships with it.

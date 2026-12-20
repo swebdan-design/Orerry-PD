@@ -4,8 +4,8 @@ ORRERY -- by Synth Centric
 Drives the real Playdate Simulator headless through the full walkthrough
 (boot -> title -> first-run cards -> PLAY -> crank -> record -> TANK -> ALBUM
 -> SLOTS -> SETTINGS -> About -> quit -> relaunch and resume), saving the LCD
-at each step to build/sim/ and, with --video, recording the screen and sound
-to build/sim/orrery_sim.mp4.
+at each step to build/simulator/ and, with --video, recording the screen and sound
+to build/simulator/orrery_sim.mp4.
 
     DISPLAY=:99 python3 tools/sim_walk.py [--video]
 
@@ -18,7 +18,7 @@ import math, os, subprocess, sys, time
 
 SDK = os.environ.get("PLAYDATE_SDK_PATH", "/opt/pd/PlaydateSDK-3.1.2")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "build", "sim")
+OUT = os.path.join(ROOT, "build", "simulator")
 PDX = os.path.join(ROOT, "ORRERY.pdx")
 LCD = (417, 140, 400, 240)            # the Simulator's 1x LCD on screen
 VIDEO = "--video" in sys.argv

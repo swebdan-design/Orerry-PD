@@ -1,6 +1,6 @@
 # ORRERY
 
-**A Synth Centric release for Playdate — version 1.0** · *Music you keep alive by turning it.*
+**By Synth Centric, for Playdate — version 1.0** · *Music you keep alive by turning it.*
 
 Synth Centric is the music and software practice of Dan Schwebel, a beat maker, producer, writer and educator from Sydney, Australia. It makes generative music as software for retro handhelds, including the ETCH series. ORRERY is its ambient counterpart: music you keep alive by turning it.
 

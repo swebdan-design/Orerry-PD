@@ -1,5 +1,5 @@
 /*
- * ORRERY -- a Synth Centric release
+ * ORRERY -- by Synth Centric
  * Keys, scales and the ring chord.  Every note ORRERY plays passes through
  * here, so nothing is ever out of key.
  */

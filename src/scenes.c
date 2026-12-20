@@ -1,5 +1,5 @@
 /*
- * ORRERY -- a Synth Centric release
+ * ORRERY -- by Synth Centric
  * The album: eight authored scenes.  First drafts by the build; Synth Centric
  * re-authors them here.  The format is described in docs/SCENES.md.
  *

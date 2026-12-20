@@ -1,5 +1,5 @@
 /*
- * ORRERY -- a Synth Centric release -- for Playdate
+ * ORRERY -- by Synth Centric -- for Playdate
  * The only file that touches the Playdate SDK.
  *
  * Two contexts on the one core:

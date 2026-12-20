@@ -1,5 +1,5 @@
 /*
- * ORRERY -- a Synth Centric release -- for Playdate
+ * ORRERY -- by Synth Centric -- for Playdate
  * Shared constants and small helpers.  Portable C99: everything under src/
  * builds and runs on a host machine (tests/, host/) as well as the device.
  */

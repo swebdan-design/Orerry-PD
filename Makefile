@@ -1,4 +1,4 @@
-# ORRERY -- a Synth Centric release -- for Playdate
+# ORRERY -- by Synth Centric -- for Playdate
 #
 #   make            build ORRERY.pdx (device pdex.elf + Simulator pdex.so);
 #                   needs the Playdate SDK (PLAYDATE_SDK_PATH or ~/.Playdate/config)

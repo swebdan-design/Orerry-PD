@@ -1,5 +1,5 @@
 /*
- * ORRERY -- a Synth Centric release
+ * ORRERY -- by Synth Centric
  * The engine: the live voice, the four rings, the five generators, album
  * scenes and endings.  It runs entirely inside the audio callback (host:
  * inside the render loop), driven by a control frame every 1470 samples

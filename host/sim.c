@@ -1,5 +1,5 @@
 /*
- * ORRERY -- a Synth Centric release
+ * ORRERY -- by Synth Centric
  * The host simulator: runs the real ui.c and music.c with scripted input,
  * exactly as platform/main.c does on the Playdate, and writes what it sees
  * and hears.  No Playdate SDK needed.
@@ -307,7 +307,7 @@ static int video(const char *dir)
     CAP("A: LOAD UNDERTOW"); tap(BTN_A);
     CAP("CRANK DOCKED: ALBUM MODE"); idle(420, 1);
     CAP("MENU > VIEW > SLOTS: A SAVES"); ui_menu(2, VIEW_SLOTS); idle(30, 1); step(BTN_A, 0, 1); idle(60, 1);
-    CAP("ORRERY - A SYNTH CENTRIC RELEASE"); ui_menu(2, VIEW_PLAY); idle(120, 1);
+    CAP("ORRERY - BY SYNTH CENTRIC"); ui_menu(2, VIEW_PLAY); idle(120, 1);
     fclose(vid); vid = NULL;
     wav_close();
     printf("video: %ld frames\n", wav_n / ORR_FRAME_SAMPLES);

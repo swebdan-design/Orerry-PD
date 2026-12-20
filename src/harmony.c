@@ -1,5 +1,5 @@
 /*
- * ORRERY -- a Synth Centric release
+ * ORRERY -- by Synth Centric
  * Keys, scales and the ring chord.
  */
 #include "harmony.h"

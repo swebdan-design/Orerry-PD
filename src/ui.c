@@ -1,5 +1,5 @@
 /*
- * ORRERY -- a Synth Centric release
+ * ORRERY -- by Synth Centric
  * Screens and input.
  */
 #include <stdio.h>
@@ -670,7 +670,7 @@ static void about_draw(void)
     gfx_text_c(200, 26, F_MAIN, 3, C_LIGHT, ORR_NAME);
     char v[48]; snprintf(v, sizeof v, "VERSION %s  BUILT %s", ORR_VERSION, __DATE__);
     gfx_text_c(200, 54, F_SMALL, 1, C_LIGHT, v);
-    gfx_text_c(200, 66, F_MAIN, 1, C_LIGHT, "A SYNTH CENTRIC RELEASE");
+    gfx_text_c(200, 66, F_MAIN, 1, C_LIGHT, "BY SYNTH CENTRIC");
     static const char *bio[] = {
         "SYNTH CENTRIC IS THE MUSIC AND SOFTWARE PRACTICE OF DAN",
         "SCHWEBEL, A BEAT MAKER, PRODUCER, WRITER AND EDUCATOR FROM",
@@ -709,7 +709,7 @@ static void title_draw(void)
     gfx_text_c(200, 176, F_MAIN, 1, C_LIGHT, "MUSIC YOU KEEP ALIVE BY TURNING IT");
     if (U.resume_ok) gfx_text_c(200, 206, F_MAIN, 1, C_LIGHT, "RESUME LAST PIECE?   A YES   B NEW");
     else if ((U.frame / 20) % 2) gfx_text_c(200, 206, F_MAIN, 1, C_LIGHT, "PRESS A");
-    gfx_text_c(200, 226, F_SMALL, 1, C_LIGHT, "A SYNTH CENTRIC RELEASE");
+    gfx_text_c(200, 226, F_SMALL, 1, C_LIGHT, "BY SYNTH CENTRIC");
 }
 
 static void intro_draw(void)

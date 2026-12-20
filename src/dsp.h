@@ -1,5 +1,5 @@
 /*
- * ORRERY -- a Synth Centric release
+ * ORRERY -- by Synth Centric
  * Voices and the shared space (reverb, tape delay, limiter).
  * Floats throughout: the Playdate's Cortex-M7 has a single-precision FPU.
  * Nothing here allocates; every buffer is static.

@@ -1,5 +1,5 @@
 /*
- * ORRERY -- a Synth Centric release
+ * ORRERY -- by Synth Centric
  * Screens and input.  Runs in the update loop at 30 frames a second, talks to
  * the engine only through music_post / music_view / music_event, and reaches
  * the machine only through the hooks in ui_platform_t, so the host tools can

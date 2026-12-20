@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# ORRERY -- a Synth Centric release
+# ORRERY -- by Synth Centric
 # PBM frames from host/sim to PNGs.  Screens are drawn in the Playdate's
 # reflective-LCD tones; launcher art is cropped and kept pure 1-bit.
 #   tools/pbm2png.py DIR [--scale 2] [--launcher]

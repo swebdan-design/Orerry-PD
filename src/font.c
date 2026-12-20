@@ -1,5 +1,5 @@
 /*
- * ORRERY -- a Synth Centric release
+ * ORRERY -- by Synth Centric
  * Synth Centric's pixel fonts, the same faces as the ETCH series (copied from
  * ETCH CRANK's platform/font_ui.c): small 3x5 caps and main 5x7 caps, ASCII
  * 32..95, one byte per row, most significant bit leftmost.
