@@ -73,6 +73,27 @@ static void wav_close(void)
     fclose(wav); wav = NULL;
 }
 
+/* video capture: every frame, the screen plus a caption strip of the input */
+static FILE *vid;
+static char caption[64];
+static uint8_t capfb[GFX_ROW * GFX_H];
+#define CAP_H 22
+static void vid_frame(void)
+{
+    static uint8_t gray[GFX_W * (GFX_H + CAP_H)];
+    for (int y = 0; y < GFX_H; y++)
+        for (int x = 0; x < GFX_W; x++)
+            gray[y * GFX_W + x] = (fb[y * GFX_ROW + (x >> 3)] & (0x80 >> (x & 7))) ? 255 : 0;
+    gfx_target(capfb);
+    gfx_clear(C_LIGHT);
+    gfx_text_c(200, 8, F_MAIN, 1, C_DARK, caption);
+    gfx_target(fb);
+    for (int y = 0; y < CAP_H; y++)
+        for (int x = 0; x < GFX_W; x++)
+            gray[(GFX_H + y) * GFX_W + x] = (capfb[y * GFX_ROW + (x >> 3)] & (0x80 >> (x & 7))) ? 128 : 0;
+    fwrite(gray, 1, sizeof gray, vid);
+}
+
 /* one frame: input to the UI, then a frame of audio, exactly the device's order */
 static uint32_t held_prev;
 static void step(uint32_t held, float crank, int docked)
@@ -89,6 +110,7 @@ static void step(uint32_t held, float crank, int docked)
         if (a > peak) peak = a;
         sumsq += a * a; nsamp++;
     }
+    if (vid) vid_frame();
     if (wav) { for (int i = 0; i < ORR_FRAME_SAMPLES; i++) { w16(wav, (uint16_t)aL[i]); w16(wav, (uint16_t)aR[i]); } wav_n += ORR_FRAME_SAMPLES; }
 }
 static void idle(int frames, int docked) { for (int i = 0; i < frames; i++) step(0, 0, docked); }
@@ -245,6 +267,53 @@ static int soak(int minutes)
     return bad;
 }
 
+#define CAP(s) snprintf(caption, sizeof caption, "%s", s)
+static int video(const char *dir)
+{
+    char p[700];
+    snprintf(p, sizeof p, "%s/video.wav", dir); wav_open(p);
+    snprintf(p, sizeof p, "%s/video.gray", dir); vid = fopen(p, "wb");
+    boot(2026);
+    CAP("BOOT"); idle(46, 0);
+    CAP("TITLE"); idle(70, 0);
+    CAP("A"); tap(BTN_A);
+    CAP("FIRST-RUN CARDS  A"); idle(30, 0); tap(BTN_A); idle(30, 0); tap(BTN_A); idle(30, 0); tap(BTN_A);
+    CAP("PLAY: CRANK CLOCKWISE"); crank(0, 60, 9.0f, 0);
+    CAP("CRANK ANTICLOCKWISE"); crank(0, 45, -12.0f, 0);
+    CAP("STOP: THE NOTE SPINS DOWN"); idle(60, 0);
+    CAP("HOLD A + CRANK"); crank(BTN_A, 50, 14.0f, 0);
+    CAP("ROCK THE CRANK: TRILL"); crank(BTN_B, 60, 12.0f, 3);
+    idle(30, 0);
+    CAP("HOLD DOWN: ARM RECORDING"); hold(BTN_DOWN, 16);
+    CAP("RECORDING A PHRASE"); crank(0, 70, 14.0f, 0); crank(BTN_A, 60, 10.0f, 0); crank(0, 40, 18.0f, 8);
+    CAP("HOLD DOWN: CLOSE THE LOOP"); hold(BTN_DOWN, 16);
+    CAP("RING 1 SPINS ON ITS OWN"); idle(90, 0);
+    CAP("RECORD RING 2"); hold(BTN_DOWN, 16);
+    crank(BTN_B, 90, 12.0f, 3); crank(BTN_A | BTN_B, 60, 9.0f, 0);
+    hold(BTN_DOWN, 16);
+    CAP("TWO RINGS + GENERATORS"); idle(150, 0);
+    CAP("RIGHT: FOCUS RING 1"); tap(BTN_RIGHT); idle(20, 0);
+    CAP("CRANK: PUSH THE RING"); crank(0, 45, 20.0f, 0);
+    CAP("CRANK BACK: BRAKE IT FLAT"); crank(0, 8, -12.0f, 0);
+    idle(60, 0);
+    CAP("LEFT: BACK TO LIVE"); tap(BTN_LEFT); idle(20, 0);
+    CAP("B + HOLD DOWN: TANK"); for (int i = 0; i < 16; i++) step(BTN_B | BTN_DOWN, 0, 0); step(0, 0, 0);
+    idle(30, 0);
+    CAP("DOWN, A: ORBIT ON"); tap(BTN_DOWN); idle(10, 0); tap(BTN_A); idle(20, 0);
+    CAP("CRANK: DENSITY"); crank(0, 30, 8.0f, 0); idle(30, 0);
+    CAP("B: BACK TO PLAY"); tap(BTN_B); idle(150, 0);
+    CAP("MENU > VIEW > ALBUM"); ui_menu(2, VIEW_ALBUM); idle(40, 0);
+    CAP("DOWN"); for (int i = 0; i < 5; i++) { tap(BTN_DOWN); idle(12, 0); }
+    CAP("A: LOAD UNDERTOW"); tap(BTN_A);
+    CAP("CRANK DOCKED: ALBUM MODE"); idle(420, 1);
+    CAP("MENU > VIEW > SLOTS: A SAVES"); ui_menu(2, VIEW_SLOTS); idle(30, 1); step(BTN_A, 0, 1); idle(60, 1);
+    CAP("ORRERY - A SYNTH CENTRIC RELEASE"); ui_menu(2, VIEW_PLAY); idle(120, 1);
+    fclose(vid); vid = NULL;
+    wav_close();
+    printf("video: %ld frames\n", wav_n / ORR_FRAME_SAMPLES);
+    return 0;
+}
+
 /* launcher art: drawn with the game's own renderer */
 static void launcher(const char *dir)
 {
@@ -289,6 +358,7 @@ int main(int argc, char **argv)
     if (!strcmp(argv[1], "tour") && argc > 2) return tour(argv[2]);
     if (!strcmp(argv[1], "audio") && argc > 3) return audio(argv[2], atoi(argv[3]));
     if (!strcmp(argv[1], "soak") && argc > 2) return soak(atoi(argv[2]));
+    if (!strcmp(argv[1], "video") && argc > 2) return video(argv[2]);
     if (!strcmp(argv[1], "launcher") && argc > 2) { launcher(argv[2]); return 0; }
     fprintf(stderr, "bad arguments\n");
     return 2;

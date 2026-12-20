@@ -8,6 +8,7 @@
 #   make audio      a 3-minute performance as a WAV in build/ (host)
 #   make soak       60 minutes of music with everything on (host)
 #   make launcher   regenerate Source/launcher/*.png from the game's renderer
+#   make video      a captioned screen recording of the host simulator (ffmpeg)
 #
 # corrosion/ is CORROSION from ETCH, copied unmodified; make check refuses to
 # build if it has changed (cd corrosion && sha256sum -c SHA256SUMS).
@@ -32,7 +33,7 @@ SRC     = platform/main.c platform/syscalls.c $(CORE_SRC) $(UI_SRC) $(CORR_SRC)
 UINCDIR = src corrosion platform
 VPATH  += src:corrosion:platform
 
-.PHONY: check test tour audio soak launcher host
+.PHONY: check test tour audio soak launcher host video
 all: check
 
 ifneq ($(SDK),)
@@ -80,3 +81,11 @@ soak: build/sim
 launcher: build/sim
 	./build/sim launcher Source/launcher
 	python3 tools/pbm2png.py Source/launcher --launcher
+
+# a captioned screen recording of the host simulator (needs ffmpeg)
+video: build/sim
+	@rm -rf build/simdata build/vid && mkdir -p build/simdata build/vid
+	ORRERY_DATA=build/simdata ./build/sim video build/vid
+	ffmpeg -loglevel error -y -f rawvideo -pix_fmt gray -s 400x262 -r 30 -i build/vid/video.gray -i build/vid/video.wav \
+	 -vf "format=rgb24,lutrgb=r='if(gt(val,200),177,if(gt(val,64),233,49))':g='if(gt(val,200),175,if(gt(val,64),230,47))':b='if(gt(val,200),168,if(gt(val,64),221,40))',scale=800:524:flags=neighbor" \
+	 -c:v libx264 -crf 18 -pix_fmt yuv420p -c:a aac -b:a 160k -shortest build/orrery_sim.mp4
