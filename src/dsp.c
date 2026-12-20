@@ -1,0 +1,343 @@
+/*
+ * ORRERY -- a Synth Centric release
+ * Voices and the shared space.
+ */
+#include "dsp.h"
+
+#define SINE_N 1024
+static float sine_tab[SINE_N + 1];
+
+static inline float sin01(float ph)          /* ph in 0..1 */
+{
+    float x = ph * SINE_N;
+    int i = (int)x;
+    float f = x - (float)i;
+    i &= SINE_N - 1;
+    return sine_tab[i] + (sine_tab[i + 1] - sine_tab[i]) * f;
+}
+
+static inline float blep(float t, float dt)
+{
+    if (t < dt) { t /= dt; return t + t - t * t - 1.0f; }
+    if (t > 1.0f - dt) { t = (t - 1.0f) / dt; return t * t + t + t + 1.0f; }
+    return 0.0f;
+}
+
+static inline float wrap01(float p) { return p - (float)(int)p; }
+
+/* ---- the shared space: buffers ---------------------------------------- */
+#define NCOMB 4
+#define NAP   2
+static const int comb_len[NCOMB] = { 1557, 1617, 1491, 1422 };
+static const int ap_len[NAP] = { 556, 441 };
+#define SPREAD 23
+static float comb_buf[2][NCOMB][1640];
+static float ap_buf[2][NAP][600];
+static int   comb_pos[2][NCOMB], ap_pos[2][NAP];
+static float comb_lp[2][NCOMB];
+
+#define DLY_MAX (ORR_SR * 2)
+static float dly_buf[2][DLY_MAX];
+static int   dly_w;
+static float dly_ph, dly_lp[2];
+
+static float lim_g = 1.0f;
+static float spk_lp[2];
+static float dc_x[2], dc_y[2];
+
+void dsp_init(dsp_t *d)
+{
+    memset(d, 0, sizeof *d);
+    for (int i = 0; i <= SINE_N; i++) sine_tab[i] = sinf(ORR_TAU * (float)i / SINE_N);
+    memset(comb_buf, 0, sizeof comb_buf);
+    memset(ap_buf, 0, sizeof ap_buf);
+    memset(comb_pos, 0, sizeof comb_pos);
+    memset(ap_pos, 0, sizeof ap_pos);
+    memset(comb_lp, 0, sizeof comb_lp);
+    memset(dly_buf, 0, sizeof dly_buf);
+    dly_w = 0; dly_ph = 0; dly_lp[0] = dly_lp[1] = 0;
+    lim_g = 1.0f;
+    spk_lp[0] = spk_lp[1] = 0;
+    dc_x[0] = dc_x[1] = dc_y[0] = dc_y[1] = 0;
+    d->rev_fb = 0.972f;           /* about a 10 s tail                      */
+    d->rev_damp = 0.45f;          /* darkened above ~5 kHz                  */
+    d->dly_time_s = 0.625f;       /* dotted eighth at 72 BPM                */
+    d->dly_fb = 0.35f;
+    d->master = 2.4f;
+}
+
+voice_t *dsp_alloc(dsp_t *d, int is_gen)
+{
+    voice_t *best = NULL;
+    for (int i = 0; i < ORR_VOICES; i++)
+        if (d->v[i].type == VT_FREE) { best = &d->v[i]; break; }
+    if (is_gen && dsp_active_gen(d) >= ORR_GEN_VOICES) {
+        /* the generator budget is full: steal the oldest generator note */
+        best = NULL;
+        for (int i = 0; i < ORR_VOICES; i++)
+            if (d->v[i].type != VT_FREE && d->v[i].is_gen &&
+                (!best || d->v[i].age > best->age)) best = &d->v[i];
+    }
+    if (!best) {
+        /* pool full: steal the oldest releasing voice, else the oldest gen */
+        for (int i = 0; i < ORR_VOICES; i++)
+            if (d->v[i].releasing && (!best || d->v[i].age > best->age)) best = &d->v[i];
+        if (!best)
+            for (int i = 0; i < ORR_VOICES; i++)
+                if (d->v[i].is_gen && (!best || d->v[i].age > best->age)) best = &d->v[i];
+        if (!best) best = &d->v[0];
+    }
+    memset(best, 0, sizeof *best);
+    best->is_gen = (uint8_t)is_gen;
+    best->detune = 1.0f;
+    best->mix = 0.7f;
+    best->gain_k = 1.0f - expf(-1.0f / (0.005f * ORR_SR));   /* 5 ms smoothing */
+    best->res = 0.4f;
+    best->cut = best->cut_target = 1000.0f;
+    best->send = 0.5f;
+    best->env = 0.0f;
+    return best;
+}
+
+void dsp_release(voice_t *v, float seconds)
+{
+    if (v->type == VT_FREE) return;
+    v->releasing = 1;
+    v->gain_target = 0.0f;
+    if (seconds < 0.002f) seconds = 0.002f;
+    v->gain_k = 1.0f - expf(-1.0f / (seconds * 0.25f * ORR_SR));
+    v->env_rel = expf(-1.0f / (seconds * 0.25f * ORR_SR));
+}
+
+int dsp_active(const dsp_t *d)
+{
+    int n = 0;
+    for (int i = 0; i < ORR_VOICES; i++) n += d->v[i].type != VT_FREE;
+    return n;
+}
+
+int dsp_active_gen(const dsp_t *d)
+{
+    int n = 0;
+    for (int i = 0; i < ORR_VOICES; i++) n += d->v[i].type != VT_FREE && d->v[i].is_gen;
+    return n;
+}
+
+static float tc(float seconds) { return expf(-1.0f / (seconds * ORR_SR)); }
+
+voice_t *dsp_note(dsp_t *d, int type, float hz, float vel, float pan, int gen_id)
+{
+    voice_t *v = dsp_alloc(d, 1);
+    v->type = (uint8_t)type;
+    v->gen_id = (uint8_t)gen_id;
+    v->freq = v->freq_target = hz;
+    v->pan = pan;
+    v->gain = v->gain_target = vel;
+    v->env = 0.0f;
+    v->glide = 1.0f;
+    switch (type) {
+    case VT_BELL:
+        v->env_att = 1.0f - tc(0.040f); v->env_rel = tc(2.0f / 4.6f);
+        v->send = 0.75f; break;
+    case VT_PLUCK:
+        v->env_att = 1.0f - tc(0.002f); v->env_rel = tc(0.9f / 4.6f);
+        v->cut = v->cut_target = 400.0f; v->fenv = 1.0f; v->fenv_dec = tc(0.12f);
+        v->fenv_amt = 3200.0f; v->res = 0.25f; v->mix = 0.0f; v->send = 0.6f; break;
+    case VT_ACID:
+        v->env_att = 1.0f - tc(0.004f); v->env_rel = tc(0.5f / 4.6f);
+        v->cut = v->cut_target = 260.0f; v->fenv = 1.0f; v->fenv_dec = tc(0.45f);
+        v->fenv_amt = 1100.0f * vel; v->res = 0.62f; v->mix = 1.0f; v->send = 0.45f;
+        v->glide = 1.0f - tc(0.06f); break;
+    case VT_ECHO:
+        v->env_att = 1.0f - tc(0.06f); v->env_rel = tc(1.4f / 4.6f);
+        v->cut = v->cut_target = 900.0f; v->res = 0.35f; v->mix = 0.7f;
+        v->detune = 1.0035f; v->send = 0.6f; break;
+    case VT_FMBELL:
+        v->env_att = 1.0f - tc(0.001f); v->env_rel = tc(3.0f / 4.6f);
+        v->fenv = 1.0f; v->fenv_dec = tc(0.6f); v->send = 0.8f; break;
+    default: break;
+    }
+    return v;
+}
+
+/* one voice into L/R (dry) and SL/SR (send) */
+static void voice_run(voice_t *v, float *L, float *R, float *SL, float *SR, int n)
+{
+    const float inv_sr = 1.0f / ORR_SR;
+    float pl = 0.5f * (1.0f - v->pan), pr = 0.5f * (1.0f + v->pan);
+    float sl = pl * v->send, sr = pr * v->send;
+    int one_shot = v->type != VT_DRONE;
+    for (int i = 0; i < n; i++) {
+        v->freq += (v->freq_target - v->freq) * v->glide;
+        v->gain += (v->gain_target - v->gain) * v->gain_k;
+        float s;
+        float dt = v->freq * inv_sr;
+        switch (v->type) {
+        case VT_BELL: {
+            s = sin01(v->ph1) * 0.8f + sin01(wrap01(v->ph1 * 2.0f)) * 0.12f;
+            v->ph1 = wrap01(v->ph1 + dt);
+            break;
+        }
+        case VT_FMBELL: {
+            float idx = 2.2f * v->fenv;
+            v->fenv *= v->fenv_dec;
+            float m = sin01(v->phm) * idx;
+            float p = v->ph1 + m * 0.159f;
+            s = sin01(wrap01(p + 4.0f)) * 0.7f;
+            v->ph1 = wrap01(v->ph1 + dt);
+            v->phm = wrap01(v->phm + dt * 3.5f);
+            break;
+        }
+        default: {
+            float s1, s2;
+            if (v->sample) {
+                float pos = v->sample_pos;
+                int ip = (int)pos;
+                float f = pos - (float)ip;
+                int j = ip + 1 >= v->sample_len ? 0 : ip + 1;
+                s1 = (v->sample[ip] + (v->sample[j] - v->sample[ip]) * f) * (1.0f / 32768.0f);
+                v->sample_pos += v->freq / v->sample_base_hz;
+                while (v->sample_pos >= (float)v->sample_len) v->sample_pos -= (float)v->sample_len;
+                s2 = s1;
+            } else {
+                float saw1 = 2.0f * v->ph1 - 1.0f - blep(v->ph1, dt);
+                float sq1 = (v->ph1 < 0.5f ? 1.0f : -1.0f) + blep(v->ph1, dt) -
+                            blep(wrap01(v->ph1 + 0.5f), dt);
+                float dt2 = dt * v->detune;
+                float saw2 = 2.0f * v->ph2 - 1.0f - blep(v->ph2, dt2);
+                float sq2 = (v->ph2 < 0.5f ? 1.0f : -1.0f) + blep(v->ph2, dt2) -
+                            blep(wrap01(v->ph2 + 0.5f), dt2);
+                s1 = saw1 * v->mix + sq1 * (1.0f - v->mix);
+                s2 = saw2 * v->mix + sq2 * (1.0f - v->mix);
+                v->ph1 = wrap01(v->ph1 + dt);
+                v->ph2 = wrap01(v->ph2 + dt2);
+            }
+            float x = (s1 + s2) * 0.5f;
+            /* state-variable low-pass */
+            float fc = v->cut + v->fenv * v->fenv_amt;
+            if (v->fenv_amt > 0) v->fenv *= v->fenv_dec;
+            v->cut += (v->cut_target - v->cut) * 0.002f;
+            fc = orr_clampf(fc, 30.0f, 12000.0f);
+            /* zero-delay-feedback SVF (stable at any cutoff); g = tan(pi fc/sr) */
+            float w = fc * inv_sr * 0.5f;
+            float g = sin01(w) / sin01(w + 0.25f);
+            float k = 2.0f * (1.0f - 0.92f * v->res);
+            float a1 = 1.0f / (1.0f + g * (g + k));
+            float a2 = g * a1, a3 = g * a2;
+            float v3 = x - v->bp;
+            float v1 = a1 * v->lp + a2 * v3;
+            float v2 = v->bp + a2 * v->lp + a3 * v3;
+            v->lp = 2.0f * v1 - v->lp;
+            v->bp = 2.0f * v2 - v->bp;
+            s = v2;
+            break;
+        }
+        }
+        if (one_shot) {
+            if (!v->releasing) {
+                v->env += (1.0f - v->env) * v->env_att;
+                if (v->env > 0.995f) v->releasing = 2;     /* attack done: decay */
+            } else {
+                v->env *= v->env_rel;
+            }
+            s *= v->env;
+        }
+        s *= v->gain;
+        L[i] += s * pl; R[i] += s * pr;
+        SL[i] += s * sl; SR[i] += s * sr;
+    }
+    v->age++;
+    /* free a voice once it has faded out */
+    if (one_shot) {
+        if (v->releasing && v->env < 0.0008f) v->type = VT_FREE;
+    } else if (v->releasing && v->gain < 0.0005f) {
+        v->type = VT_FREE;
+    }
+}
+
+static float sendL[ORR_BLOCK * 64], sendR[ORR_BLOCK * 64];
+
+void dsp_render(dsp_t *d, float *L, float *R, int n)
+{
+    memset(sendL, 0, sizeof(float) * n);
+    memset(sendR, 0, sizeof(float) * n);
+    for (int i = 0; i < ORR_VOICES; i++)
+        if (d->v[i].type != VT_FREE) voice_run(&d->v[i], L, R, sendL, sendR, n);
+}
+
+void dsp_master(dsp_t *d, const float *L, const float *R,
+                int16_t *outL, int16_t *outR, int n)
+{
+    float fb = d->rev_fb, damp = d->rev_damp;
+    int dly_len = (int)(orr_clampf(d->dly_time_s, 0.05f, 1.95f) * ORR_SR);
+    float spk_k = 1.0f - expf(-ORR_TAU * 120.0f / ORR_SR);
+    for (int i = 0; i < n; i++) {
+        float in[2] = { sendL[i], sendR[i] };
+        float wet[2];
+        /* tape delay with a gentle wobble, feeding the reverb */
+        dly_ph += 0.3f / ORR_SR; if (dly_ph >= 1.0f) dly_ph -= 1.0f;
+        float wob = 0.0015f * ORR_SR * sin01(dly_ph);
+        float rd = (float)dly_w - (float)dly_len - wob;
+        while (rd < 0) rd += DLY_MAX;
+        int r0 = (int)rd; float rf = rd - (float)r0;
+        int r1 = r0 + 1 >= DLY_MAX ? 0 : r0 + 1;
+        float dout[2];
+        for (int c = 0; c < 2; c++) {
+            float y = dly_buf[c][r0] + (dly_buf[c][r1] - dly_buf[c][r0]) * rf;
+            dly_lp[c] += (y - dly_lp[c]) * 0.35f;     /* tape darkening */
+            dout[c] = dly_lp[c];
+        }
+        for (int c = 0; c < 2; c++)
+            dly_buf[c][dly_w] = in[c] * 0.6f + dout[1 - c] * d->dly_fb;   /* ping-pong */
+        if (++dly_w >= DLY_MAX) dly_w = 0;
+        for (int c = 0; c < 2; c++) {
+            float x = (in[c] + dout[c] * 0.7f) * 0.18f;
+            float acc = 0;
+            for (int k = 0; k < NCOMB; k++) {
+                int len = comb_len[k] + (c ? SPREAD : 0);
+                float *b = comb_buf[c][k];
+                int p = comb_pos[c][k];
+                float y = b[p];
+                comb_lp[c][k] = y * (1.0f - damp) + comb_lp[c][k] * damp;
+                b[p] = x + comb_lp[c][k] * fb;
+                if (++p >= len) p = 0;
+                comb_pos[c][k] = p;
+                acc += y;
+            }
+            for (int k = 0; k < NAP; k++) {
+                int len = ap_len[k] + (c ? SPREAD : 0);
+                float *b = ap_buf[c][k];
+                int p = ap_pos[c][k];
+                float bo = b[p];
+                float y = -acc + bo;
+                b[p] = acc + bo * 0.5f;
+                if (++p >= len) p = 0;
+                ap_pos[c][k] = p;
+                acc = y;
+            }
+            wet[c] = acc + dout[c] * 0.35f;
+        }
+        float o[2] = { L[i] + wet[0], R[i] + wet[1] };
+        for (int c = 0; c < 2; c++) {
+            /* DC blocker */
+            float y = o[c] - dc_x[c] + 0.9995f * dc_y[c];
+            dc_x[c] = o[c]; dc_y[c] = y; o[c] = y;
+            /* speaker profile: cut the deepest drone below about 120 Hz */
+            spk_lp[c] += (o[c] - spk_lp[c]) * spk_k;
+            o[c] -= spk_lp[c] * 0.7f * d->speaker;
+            o[c] *= d->master;
+        }
+        /* soft limiter: fast attack, slow release, then a gentle clip */
+        float pk = fabsf(o[0]) > fabsf(o[1]) ? fabsf(o[0]) : fabsf(o[1]);
+        float want = pk * lim_g > 0.8f ? 0.8f / pk : 1.0f;
+        if (want < lim_g) lim_g = want;
+        else lim_g += (1.0f - lim_g) * 0.00003f;
+        for (int c = 0; c < 2; c++) {
+            float x = o[c] * lim_g;
+            x = x / (1.0f + fabsf(x) * 0.25f) * 1.25f;   /* soft knee, ~unity small */
+            x = orr_clampf(x, -1.0f, 1.0f);
+            int16_t s = (int16_t)(x * 32000.0f);
+            if (c == 0) outL[i] = s; else if (outR) outR[i] = s;
+        }
+    }
+}

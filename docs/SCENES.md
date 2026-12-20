@@ -1,0 +1,57 @@
+# ORRERY — the album format
+
+The album is eight scenes in `src/scenes.c`. A scene is authored, not seeded: a key and scale, a tempo, two to four pre-recorded rings, a generator mix and an arc that builds and winds down over 6–10 minutes. The generators improvise freshly on every play, so a scene keeps its character but never sounds the same twice.
+
+The build wrote first drafts of all eight so the album is playable. Re-author them by editing `src/scenes.c`; `make test` checks every scene's ring lengths, that each ring sounds, and that each arc runs 6–10 minutes.
+
+## A scene
+
+```c
+{ "LANTERN", "Warm rings with CHIME at the edges.",   /* name, one-line note        */
+  9, SC_MINPENT, 72,                                  /* key (0 = C), scale, BPM    */
+  2, { R(ln_r0, 4, 1.0f), R(ln_r1, 4, 0.9f) },        /* rings: notes, bars, momentum */
+  K(ln_k),                                            /* the arc                    */
+  0,                                                  /* 1 = turns tilt on (MOTH)   */
+  -1,                                                 /* ECHO also answers ring n, or -1 (CALL uses 0) */
+  0 }                                                 /* ring 2 held this many cents off (UNDERTOW: -14) */
+```
+
+## Ring notes
+
+Each ring is a list of notes, rendered at load into the same frames a player's cranking records, with a short swell into each note and a spin-down after it:
+
+```c
+static const scene_note_t ln_r0[] = {
+    N(0, 14, 0, 0, 170),     /* start (sixteenths), length (sixteenths), degree 0..7, octave, velocity 0..255 */
+    N(16, 12, 2, 0, 140),
+};
+```
+
+Degrees are scale degrees, so a ring follows the key and scale menu after loading.
+
+## The arc
+
+```c
+static const scene_key_t ln_k[] = {
+    { 0,   { 2, -1, -1, 3, 2 }, 0 },   /* second, densities MOTE ORBIT DRIFT ECHO CHIME (-1 = off), push mask */
+    { 120, { 3, -1, -1, 4, 5 }, 3 },   /* push mask 3: rings 1 and 2 get +0.5 momentum here */
+    { 480, { 0, -1, -1, 0, 1 }, 0 },
+};
+```
+
+Densities are interpolated between keys. Pushes keep the authored rings alive; once the player records over, pushes or overdubs a ring, the arc stops controlling it. When the rings have stopped and nothing has been played for 20 seconds, the generators fade over 15 seconds and the piece ends in silence.
+
+## The eight scenes
+
+| # | Scene       | Key / scale  | Character                                     |
+|---|-------------|--------------|-----------------------------------------------|
+| 1 | STILL WATER | D Drone      | One ring, MOTE only; the opening              |
+| 2 | LANTERN     | A Minor pent | Warm rings, CHIME at the edges                |
+| 3 | SLOW TIDE   | E Dorian     | ORBIT locked to two rings                     |
+| 4 | VERDIGRIS   | C Phrygian   | DRIFT's acid line under dark rings            |
+| 5 | MOTH        | G Major pent | Bright, sparse, tilt-reactive                 |
+| 6 | UNDERTOW    | F Minor      | Four rings, a detuned phasing pair            |
+| 7 | CALL        | A# Dorian    | ECHO answering pre-recorded phrases           |
+| 8 | LAST LIGHT  | D Minor      | Everything on, then a long spin-down          |
+
+The pixel font has no flat sign, so B♭ is spelled A#.

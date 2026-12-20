@@ -1,0 +1,295 @@
+/*
+ * ORRERY -- a Synth Centric release
+ * The host simulator: runs the real ui.c and music.c with scripted input,
+ * exactly as platform/main.c does on the Playdate, and writes what it sees
+ * and hears.  No Playdate SDK needed.
+ *
+ *   sim tour  OUTDIR     every screen as a .pbm (tools/pbm2png.py makes PNGs)
+ *   sim audio OUTDIR S   a performance of S seconds as a WAV, plus checks
+ *   sim soak  MINUTES    all generators, four rings pushed: dropouts, voices, NaN
+ *   sim launcher OUTDIR  the launcher card, icon and launch image as .pbm
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <time.h>
+#include "ui.h"
+#include "gfx.h"
+#include "music.h"
+
+static uint8_t fb[GFX_ROW * GFX_H];
+static char datadir[512] = "/tmp/orrery_data";
+
+static int f_write(const char *name, const void *buf, int len)
+{
+    char p[700]; snprintf(p, sizeof p, "%s/%s", datadir, name);
+    FILE *f = fopen(p, "wb"); if (!f) return 0;
+    int ok = fwrite(buf, 1, (size_t)len, f) == (size_t)len;
+    fclose(f); return ok;
+}
+static int f_read(const char *name, void *buf, int cap)
+{
+    char p[700]; snprintf(p, sizeof p, "%s/%s", datadir, name);
+    FILE *f = fopen(p, "rb"); if (!f) return -1;
+    int n = (int)fread(buf, 1, (size_t)cap, f);
+    fclose(f); return n;
+}
+static uint32_t f_now(void) { return (uint32_t)(time(NULL) - 946684800); }
+static void f_accel(int on) { (void)on; }
+static int mic_left;
+static void f_mic(int on)
+{
+    if (!on) return;
+    /* the host has no microphone: a breathy test tone stands in */
+    int16_t *b = music_mic_buf(music_get());
+    for (int i = 0; i < ORR_SAMPLE_LEN; i++)
+        b[i] = (int16_t)(sinf((float)i * 0.0373f) * 9000.0f + (float)((rand() % 2000) - 1000));
+    mic_left = 8;
+}
+static int f_mic_done(void) { return mic_left > 0 && --mic_left == 0; }
+static const ui_platform_t plat = { f_write, f_read, f_now, f_accel, f_mic, f_mic_done, NULL };
+
+static int16_t aL[ORR_FRAME_SAMPLES], aR[ORR_FRAME_SAMPLES];
+static FILE *wav; static long wav_n;
+static double peak, sumsq; static long nsamp; static int bad;
+
+static void wav_open(const char *path)
+{
+    wav = fopen(path, "wb"); wav_n = 0;
+    static const uint8_t z[44] = { 0 };
+    fwrite(z, 1, 44, wav);
+}
+static void w32(FILE *f, uint32_t v) { fwrite(&v, 4, 1, f); }
+static void w16(FILE *f, uint16_t v) { fwrite(&v, 2, 1, f); }
+static void wav_close(void)
+{
+    if (!wav) return;
+    uint32_t bytes = (uint32_t)wav_n * 4;
+    fseek(wav, 0, SEEK_SET);
+    fwrite("RIFF", 1, 4, wav); w32(wav, 36 + bytes); fwrite("WAVEfmt ", 1, 8, wav);
+    w32(wav, 16); w16(wav, 1); w16(wav, 2); w32(wav, ORR_SR); w32(wav, ORR_SR * 4);
+    w16(wav, 4); w16(wav, 16); fwrite("data", 1, 4, wav); w32(wav, bytes);
+    fclose(wav); wav = NULL;
+}
+
+/* one frame: input to the UI, then a frame of audio, exactly the device's order */
+static uint32_t held_prev;
+static void step(uint32_t held, float crank, int docked)
+{
+    ui_input_t in;
+    memset(&in, 0, sizeof in);
+    in.held = held; in.pushed = held & ~held_prev; in.released = held_prev & ~held;
+    in.crank = crank; in.docked = docked;
+    held_prev = held;
+    ui_frame(&in);
+    music_render(music_get(), aL, aR, ORR_FRAME_SAMPLES);
+    for (int i = 0; i < ORR_FRAME_SAMPLES; i++) {
+        double a = fabs((double)aL[i]) / 32768.0;
+        if (a > peak) peak = a;
+        sumsq += a * a; nsamp++;
+    }
+    if (wav) { for (int i = 0; i < ORR_FRAME_SAMPLES; i++) { w16(wav, (uint16_t)aL[i]); w16(wav, (uint16_t)aR[i]); } wav_n += ORR_FRAME_SAMPLES; }
+}
+static void idle(int frames, int docked) { for (int i = 0; i < frames; i++) step(0, 0, docked); }
+static void tap(uint32_t b) { step(b, 0, 0); step(0, 0, 0); }
+static void hold(uint32_t b, int frames) { for (int i = 0; i < frames; i++) step(b, 0, 0); step(0, 0, 0); }
+
+/* crank a phrase: n frames turning, flipping direction every flip frames */
+static void crank(uint32_t held, int frames, float speed, int flip)
+{
+    for (int i = 0; i < frames; i++) {
+        float d = flip > 0 && (i / flip) % 2 ? -speed : speed;
+        step(held, d, 0);
+    }
+}
+
+static void snap(const char *dir, const char *name)
+{
+    char p[700]; snprintf(p, sizeof p, "%s/%s.pbm", dir, name);
+    FILE *f = fopen(p, "wb");
+    fprintf(f, "P4\n%d %d\n", GFX_W, GFX_H);
+    /* PBM: 1 = black; the Playdate's 1 = light, so invert */
+    for (int i = 0; i < GFX_ROW * GFX_H; i++) {
+        int x = (i % GFX_ROW) * 8;
+        if (x >= GFX_W) continue;
+        fputc((uint8_t)~fb[i], f);
+    }
+    fclose(f);
+}
+
+static void boot(uint32_t seed)
+{
+    char cmd[600]; snprintf(cmd, sizeof cmd, "mkdir -p %s", datadir);
+    if (system(cmd)) {}
+    ui_init(&plat, fb, seed);
+    held_prev = 0;
+}
+
+static void perform(void)
+{
+    /* through the title and first-run cards */
+    idle(50, 0); tap(BTN_A); for (int k = 0; k < 3; k++) tap(BTN_A);
+    /* ring 1: record a phrase */
+    hold(BTN_DOWN, 16);
+    crank(0, 70, 14.0f, 0); crank(BTN_A, 60, 10.0f, 0); crank(0, 40, 18.0f, 8);
+    idle(20, 0);
+    hold(BTN_DOWN, 16);
+    /* ring 2: B layer, rocking */
+    hold(BTN_DOWN, 16);
+    crank(BTN_B, 90, 12.0f, 3); crank(BTN_A | BTN_B, 60, 9.0f, 0);
+    idle(10, 0);
+    hold(BTN_DOWN, 16);
+    idle(60, 0);
+}
+
+static int tour(const char *dir)
+{
+    boot(1234);
+    step(0, 0, 0); snap(dir, "01_boot");
+    idle(48, 0); idle(40, 0); snap(dir, "02_title");
+    tap(BTN_A); snap(dir, "03_intro");
+    for (int k = 0; k < 3; k++) tap(BTN_A);
+    hold(BTN_DOWN, 16);
+    crank(0, 70, 14.0f, 0); crank(BTN_A, 60, 10.0f, 0); crank(0, 40, 18.0f, 8);
+    hold(BTN_DOWN, 16);
+    hold(BTN_DOWN, 16);
+    crank(BTN_B, 90, 12.0f, 3); crank(BTN_A | BTN_B, 40, 9.0f, 0);
+    hold(BTN_DOWN, 16);
+    hold(BTN_DOWN, 16);
+    crank(BTN_A, 60, 20.0f, 0);
+    hold(BTN_DOWN, 16);
+    idle(30, 0);
+    tap(BTN_RIGHT); tap(BTN_RIGHT);
+    crank(0, 10, 24.0f, 0);
+    idle(2, 0);
+    for (int i = 0; i < 6; i++) { tap(BTN_LEFT); }
+    tap(BTN_LEFT); tap(BTN_LEFT); tap(BTN_LEFT); tap(BTN_LEFT); tap(BTN_RIGHT); tap(BTN_RIGHT);
+    crank(BTN_A, 20, 16.0f, 0);
+    snap(dir, "04_play");
+    /* TANK */
+    ui_menu(2, VIEW_TANK); step(0, 0, 0); tap(BTN_DOWN); tap(BTN_A); crank(0, 4, 40.0f, 0);
+    snap(dir, "05_tank");
+    /* ALBUM */
+    ui_menu(2, VIEW_ALBUM); step(0, 0, 0); tap(BTN_DOWN); idle(10, 0);
+    snap(dir, "06_album");
+    /* SLOTS: save into slot 1 */
+    ui_menu(2, VIEW_SLOTS); step(0, 0, 0); tap(BTN_A); idle(4, 0); tap(BTN_DOWN);
+    snap(dir, "07_slots");
+    ui_menu(2, VIEW_SETTINGS); step(0, 0, 0); tap(BTN_DOWN); tap(BTN_DOWN);
+    snap(dir, "08_settings");
+    for (int i = 0; i < 5; i++) tap(BTN_DOWN);
+    tap(BTN_A); snap(dir, "09_about");
+    /* a scene from the album, played docked */
+    ui_menu(2, VIEW_ALBUM); step(0, 0, 0); tap(BTN_DOWN); tap(BTN_DOWN); tap(BTN_DOWN); tap(BTN_DOWN);
+    tap(BTN_A); idle(300, 1);
+    snap(dir, "10_scene_undertow");
+    printf("tour: 10 screens in %s\n", dir);
+    return 0;
+}
+
+static int audio(const char *dir, int secs)
+{
+    char p[700]; snprintf(p, sizeof p, "%s/orrery_performance.wav", dir);
+    boot(4242);
+    wav_open(p);
+    perform();
+    int frames = secs * ORR_FPS;
+    int done = (int)(nsamp / ORR_FRAME_SAMPLES);
+    /* push ring 1 now and then, the way a player would */
+    for (int f = done; f < frames; f++) {
+        if (f % 900 == 0) { tap(BTN_RIGHT); crank(0, 20, 20.0f, 0); tap(BTN_LEFT); f += 22; }
+        else step(0, 0, 0);
+    }
+    wav_close();
+    double rms = sqrt(sumsq / (double)nsamp);
+    printf("audio: %d s  peak %.1f dBFS  rms %.1f dBFS -> %s\n", secs, 20 * log10(peak + 1e-9), 20 * log10(rms + 1e-9), p);
+    return 0;
+}
+
+static int soak(int minutes)
+{
+    boot(99);
+    perform();
+    hold(BTN_DOWN, 16); crank(BTN_A, 80, 15.0f, 0); hold(BTN_DOWN, 16);
+    hold(BTN_DOWN, 16); crank(0, 80, 11.0f, 4); hold(BTN_DOWN, 16);
+    for (int g = 0; g < ORR_GENS; g++) { cmd_t c = { CMD_GEN_ON, (int16_t)g, 1, 0, 0, 0 }; music_post(music_get(), &c);
+                                         cmd_t d = { CMD_GEN_DENS, (int16_t)g, 10, 0, 0, 0 }; music_post(music_get(), &d); }
+    int maxv = 0, maxg = 0;
+    clock_t t0 = clock();
+    long frames = (long)minutes * 60 * ORR_FPS;
+    for (long f = 0; f < frames; f++) {
+        int r = (int)((f / 600) % 4);
+        if (f % 600 < 30) {                     /* push a ring for a second every 20 s */
+            if (f % 600 == 0) { for (int k = 0; k < 6; k++) tap(BTN_LEFT); for (int k = 0; k <= r; k++) tap(BTN_RIGHT); }
+            step(0, 18.0f, 0);
+        } else if (f % 1800 == 900) {
+            for (int k = 0; k < 6; k++) tap(BTN_LEFT);
+            crank(BTN_B, 60, 13.0f, 3);           /* play a phrase for ECHO */
+        } else step(0, 0, 0);
+        const view_t *v = music_view(music_get());
+        if (v->active_voices > maxv) maxv = v->active_voices;
+        int g = 0;
+        (void)g;
+        if (v->active_voices > ORR_VOICES) bad = 1;
+        if (v->live_level != v->live_level || v->avg_mom != v->avg_mom) bad = 1;   /* NaN */
+        if (f % (60 * ORR_FPS * 10) == 0)
+            printf("  %3ld min  voices %d  avg momentum %.2f\n", f / (60 * ORR_FPS), v->active_voices, v->avg_mom);
+    }
+    double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+    double rms = sqrt(sumsq / (double)nsamp);
+    printf("soak: %d min of music in %.1f s on this host (%.0fx realtime), max voices %d (limit %d), peak %.1f dBFS, rms %.1f dBFS, %s\n",
+           minutes, secs, minutes * 60.0 / secs, maxv, ORR_VOICES, 20 * log10(peak + 1e-9), 20 * log10(rms + 1e-9),
+           bad ? "PROBLEMS" : "clean");
+    (void)maxg;
+    return bad;
+}
+
+/* launcher art: drawn with the game's own renderer */
+static void launcher(const char *dir)
+{
+    uint8_t big[GFX_ROW * GFX_H];
+    gfx_target(big);
+    /* card 350x155: drawn into the top-left of a frame, cropped by pbm2png */
+    gfx_clear(C_DARK);
+    gfx_halo(90, 77, 41, 14, 0.85f);
+    gfx_disc(90, 77, 40, C_DARK);
+    gfx_circle(90, 77, 38, 3, 0, 0, C_LIGHT);
+    gfx_arc(90, 77, 38, 6, 0.3f, 1.4f, C_LIGHT);
+    gfx_thick_line(90 + 26, 77 - 37, 90 + 31, 77 - 44, 3, C_LIGHT);
+    gfx_text(158, 58, F_MAIN, 3, C_LIGHT, "ORRERY");
+    gfx_text(160, 92, F_SMALL, 1, C_LIGHT, "MUSIC YOU KEEP ALIVE");
+    gfx_text(160, 100, F_SMALL, 1, C_LIGHT, "BY TURNING IT");
+    gfx_text(160, 128, F_SMALL, 1, C_LIGHT, "SYNTH CENTRIC");
+    char p[700];
+    memcpy(fb, big, sizeof fb);
+    snap(dir, "card_full");
+    /* icon 32x32 */
+    gfx_clear(C_DARK);
+    gfx_circle(16, 16, 11, 2, 0, 0, C_LIGHT);
+    gfx_arc(16, 16, 11, 4, 0.2f, 1.3f, C_LIGHT);
+    gfx_halo(16, 16, 13, 3, 0.9f);
+    memcpy(fb, big, sizeof fb);
+    snap(dir, "icon_full");
+    /* launch image 400x240 */
+    gfx_clear(C_DARK);
+    gfx_text_c(200, 112, F_MAIN, 3, C_LIGHT, "SYNTH CENTRIC");
+    memcpy(fb, big, sizeof fb);
+    snap(dir, "launch_full");
+    (void)p;
+    gfx_target(fb);
+    printf("launcher art in %s\n", dir);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 2) { fprintf(stderr, "sim tour|audio|soak|launcher ...\n"); return 2; }
+    const char *e = getenv("ORRERY_DATA");
+    if (e) snprintf(datadir, sizeof datadir, "%s", e);
+    if (!strcmp(argv[1], "tour") && argc > 2) return tour(argv[2]);
+    if (!strcmp(argv[1], "audio") && argc > 3) return audio(argv[2], atoi(argv[3]));
+    if (!strcmp(argv[1], "soak") && argc > 2) return soak(atoi(argv[2]));
+    if (!strcmp(argv[1], "launcher") && argc > 2) { launcher(argv[2]); return 0; }
+    fprintf(stderr, "bad arguments\n");
+    return 2;
+}

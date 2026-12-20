@@ -1,0 +1,917 @@
+/*
+ * ORRERY -- a Synth Centric release
+ * The engine.  See music.h for how the two contexts meet.
+ */
+#include "music.h"
+#include "corrosion.h"
+
+const char *const gen_names[ORR_GENS] = { "MOTE", "ORBIT", "DRIFT", "ECHO", "CHIME" };
+
+#define LIVE_ID   4
+#define CMDQ      128
+#define EVQ       64
+#define BASE_MIDI 48            /* the root of octave 0: C3 + key          */
+
+/* an expressive channel: the live voice or one ring's voice */
+typedef struct {
+    voice_t *v;
+    int      deg, oct;
+    float    energy;            /* gesture energy 0..1 of the current frame */
+    float    level;             /* what the screen shows                    */
+} chan_t;
+
+typedef struct {
+    uint8_t  used, bars, has_sample, authored, dubbing, dying;
+    int      nframes, pos;
+    float    momentum, detune, angle, tune;
+    float    wander, wander_v;
+    float    die;               /* frames left of the fade-out               */
+    chan_t   ch;
+    ring_frame_t f[ORR_MAX_RING_FRAMES];
+    int16_t  sample[ORR_SAMPLE_LEN];
+} ring_t;
+
+typedef struct { uint8_t deg; int8_t oct; uint16_t at; } echo_note_t;
+
+struct music {
+    dsp_t     dsp;
+    orr_rng_t rng;
+    /* queues */
+    cmd_t     q[CMDQ];
+    volatile uint32_t qh, qt;
+    note_ev_t ev[EVQ];
+    volatile uint32_t eh, et;
+    /* settings */
+    int key, scale, bpm, octave;
+    float mom_len_s, glide_s, osc_mix, tilt_x, tilt_y;
+    /* the live voice */
+    float crank_acc;
+    int   layer, live_on, live_layer;
+    float speed, energy, peak, decay_s;
+    int   dir, last_dir, since_rev, note_deg, note_oct, sounding;
+    chan_t live;
+    /* recording */
+    int   rec, rec_n;
+    ring_frame_t rec_f[ORR_MAX_RING_FRAMES];
+    /* rings */
+    ring_t ring[ORR_RINGS];
+    harm_chord_t chord;
+    /* clocks */
+    uint32_t frame;
+    int   frame_left;           /* samples to the next control frame      */
+    float s16_left;             /* samples to the next sixteenth           */
+    uint32_t tick16;
+    /* generators */
+    uint8_t gen_on[ORR_GENS], gen_dens[ORR_GENS];
+    int   mote_last;
+    int   orbit_pat, orbit_idx, orbit_change;
+    voice_t *orbit_v;
+    pattern_t drift_p;
+    gen_t drift_g;
+    voice_t *drift_v;
+    int   drift_step, drift_prev_slide;
+    float drift_level;
+    int   chime_k, chime_n, chime_rot;
+    /* echo */
+    echo_note_t ph[16];
+    int   ph_n, ph_start, ph_quiet, ph_answered;
+    echo_note_t ans[16];
+    int   ans_n, ans_i, ans_t, ans_wait;
+    int   live_onset, call_onset, call_deg, call_oct;
+    float call_e;
+    voice_t *ans_v;
+    /* album, scenes, endings */
+    int   album, scene;
+    float scene_t;
+    int   idle;
+    float end_fade;
+    int   ended;
+    /* exchange */
+    piece_t stage;
+    volatile int stage_ready;
+    int16_t mic_buf[ORR_SAMPLE_LEN];
+    view_t view;
+};
+
+static music_t the_engine;
+music_t *music_get(void) { return &the_engine; }
+
+/* ---- queues ---------------------------------------------------------------- */
+void music_post(music_t *m, const cmd_t *c)
+{
+    uint32_t h = m->qh;
+    if (h - m->qt >= CMDQ) return;
+    m->q[h % CMDQ] = *c;
+    m->qh = h + 1;
+}
+
+static void ev_push(music_t *m, int gen, int ring, int pc, int vel)
+{
+    uint32_t h = m->eh;
+    if (h - m->et >= EVQ) return;
+    note_ev_t *e = &m->ev[h % EVQ];
+    e->gen = (uint8_t)gen; e->ring = (int8_t)ring; e->pc = (uint8_t)pc; e->vel = (uint8_t)vel;
+    m->eh = h + 1;
+}
+
+int music_event(music_t *m, note_ev_t *out)
+{
+    if (m->et == m->eh) return 0;
+    *out = m->ev[m->et % EVQ];
+    m->et++;
+    return 1;
+}
+
+const view_t *music_view(const music_t *m) { return &m->view; }
+piece_t *music_stage(music_t *m) { return &m->stage; }
+int16_t *music_mic_buf(music_t *m) { return m->mic_buf; }
+int music_stage_ready(music_t *m)
+{
+    if (!m->stage_ready) return 0;
+    m->stage_ready = 0;
+    return 1;
+}
+
+/* ---- channels ------------------------------------------------------------------ */
+static int chan_ok(const chan_t *c, int id)
+{
+    return c->v && c->v->type == VT_DRONE && c->v->gen_id == 100 + id && !c->v->releasing;
+}
+
+static void chan_off(chan_t *c, int id, float secs)
+{
+    if (chan_ok(c, id)) dsp_release(c->v, secs);
+    c->v = NULL;
+    c->energy = 0;
+    c->level = 0;
+}
+
+static float energy_gain(float e)
+{
+    if (e <= 0.0f) return 0.0f;
+    float g = orr_db(-30.0f + 30.0f * e);
+    return e < 0.125f ? g * e * 8.0f : g;
+}
+
+/* drive a channel for one control frame */
+static void chan_frame(music_t *m, chan_t *c, int id, int deg, int oct, float e, int legato,
+                       float gain_mul, float cut_mul, float cents, const int16_t *sample)
+{
+    if (e < 0.002f) { chan_off(c, id, 0.06f); return; }
+    float midi = (float)harm_degree_midi(m->key, m->scale, deg, oct, BASE_MIDI) + cents * 0.01f;
+    float hz = harm_midi_hz(midi);
+    int changed = deg != c->deg || oct != c->oct;
+    if (!chan_ok(c, id) || (changed && !legato)) {
+        if (chan_ok(c, id)) dsp_release(c->v, 0.02f);      /* 20 ms crossfade out */
+        voice_t *v = dsp_alloc(&m->dsp, 0);
+        v->type = VT_DRONE;
+        v->gen_id = (uint8_t)(100 + id);
+        v->freq = v->freq_target = hz;
+        v->detune = 1.0035f;                               /* about 6 cents     */
+        v->mix = m->osc_mix;
+        v->res = 0.4f;
+        v->gain = 0.0f;
+        v->gain_k = 1.0f - expf(-1.0f / (0.03f * ORR_SR));
+        v->glide = 1.0f;
+        v->pan = id == LIVE_ID ? 0.0f : (id & 1 ? 0.35f : -0.35f);
+        v->cut = 300.0f * powf(20.0f, e) * cut_mul;
+        if (sample) {
+            v->sample = sample; v->sample_len = ORR_SAMPLE_LEN;
+            v->sample_base_hz = 261.63f;
+        }
+        c->v = v;
+    }
+    voice_t *v = c->v;
+    /* legato (rocking) and the slow pitch wander glide; glide setting too */
+    float gl = m->glide_s > 0.001f ? m->glide_s : 0.006f;
+    v->glide = 1.0f - expf(-1.0f / (gl * ORR_SR));
+    v->freq_target = hz;
+    v->gain_target = energy_gain(e) * gain_mul * 0.42f;
+    v->cut_target = 300.0f * powf(20.0f, e) * cut_mul;
+    v->send = 0.35f + 0.45f * e * gain_mul;
+    c->deg = deg; c->oct = oct; c->energy = e;
+    c->level = e * gain_mul;
+}
+
+/* ---- rings ------------------------------------------------------------------------ */
+static float mom_gain(float mo)
+{
+    if (mo <= 0.0f) return 0.0f;
+    float db = -36.0f + 36.0f * orr_clampf((mo - 0.05f) / 0.95f, 0.0f, 1.0f);
+    return orr_db(db);
+}
+
+static int ring_fpb(int bpm) { return 7200 / (bpm > 0 ? bpm : 72); }   /* frames per bar */
+
+static void ring_clear(music_t *m, int i)
+{
+    chan_off(&m->ring[i].ch, i, 1.0f);
+    m->ring[i].used = 0;
+    m->ring[i].dubbing = 0;
+    m->ring[i].dying = 0;
+    m->ring[i].has_sample = 0;
+}
+
+static int ring_slot(music_t *m)
+{
+    for (int i = 0; i < ORR_RINGS; i++) if (!m->ring[i].used) return i;
+    int lo = 0;
+    for (int i = 1; i < ORR_RINGS; i++) if (m->ring[i].momentum < m->ring[lo].momentum) lo = i;
+    chan_off(&m->ring[lo].ch, lo, 1.0f);       /* the replaced ring fades over 1 s */
+    m->ring[lo].used = 0;
+    return lo;
+}
+
+static void ring_from(music_t *m, int i, const ring_frame_t *f, int n, int bars, float mo)
+{
+    ring_t *r = &m->ring[i];
+    memcpy(r->f, f, sizeof(ring_frame_t) * (size_t)n);
+    r->nframes = n; r->bars = (uint8_t)bars; r->pos = 0;
+    r->momentum = mo; r->detune = 0; r->angle = 0; r->tune = 0;
+    r->wander = 0; r->wander_v = 0;
+    r->used = 1; r->dying = 0; r->dubbing = 0; r->authored = 0;
+    r->ch.v = NULL; r->ch.deg = -1;
+}
+
+static void rec_close(music_t *m)
+{
+    int n = m->rec_n;
+    m->rec = 0;
+    if (n < 15) return;                         /* under half a second: dropped */
+    int fpb = ring_fpb(m->bpm);
+    static const int opts[4] = { 1, 2, 4, 8 };
+    int best = 1, bd = 1 << 30;
+    for (int k = 0; k < 4; k++) {
+        int len = opts[k] * fpb;
+        if (len > ORR_MAX_RING_FRAMES) break;
+        int d = n > len ? n - len : len - n;
+        if (d < bd) { bd = d; best = opts[k]; }
+    }
+    int len = best * fpb;
+    for (int j = n; j < len; j++) memset(&m->rec_f[j], 0, sizeof(ring_frame_t));
+    int slot = ring_slot(m);
+    ring_from(m, slot, m->rec_f, len, best, 1.0f);
+}
+
+/* ---- the ring chord ------------------------------------------------------------- */
+static void chord_frame(music_t *m)
+{
+    float k = expf(-1.0f / (float)ring_fpb(m->bpm));
+    harm_chord_decay(&m->chord, k);
+    for (int i = 0; i < ORR_RINGS; i++) {
+        ring_t *r = &m->ring[i];
+        if (!r->used || r->ch.energy <= 0) continue;
+        harm_chord_add(&m->chord, harm_degree_pc(m->key, m->scale, r->ch.deg),
+                       r->ch.energy * mom_gain(r->momentum));
+    }
+    if (m->live.energy > 0)
+        harm_chord_add(&m->chord, harm_degree_pc(m->key, m->scale, m->live.deg), m->live.energy * 0.5f);
+}
+
+static float avg_momentum(const music_t *m)
+{
+    float s = 0; int n = 0;
+    for (int i = 0; i < ORR_RINGS; i++) if (m->ring[i].used) { s += m->ring[i].momentum; n++; }
+    return n ? s / (float)n : 0.0f;
+}
+
+static float eff_density(const music_t *m, int g)
+{
+    if (!m->gen_on[g]) return 0.0f;
+    return (float)m->gen_dens[g] * (0.3f + 0.7f * avg_momentum(m)) * m->end_fade;
+}
+
+static int nearest_ring(music_t *m)
+{
+    int best = -1; float bl = -1;
+    for (int i = 0; i < ORR_RINGS; i++)
+        if (m->ring[i].used && m->ring[i].ch.level > bl) { bl = m->ring[i].ch.level; best = i; }
+    if (best < 0) best = orr_randn(&m->rng, ORR_RINGS);
+    return best;
+}
+
+/* a chord tone, or a scale note if the rings are silent */
+static int chord_pc(music_t *m)
+{
+    if (m->chord.npcs && orr_randf(&m->rng) < 0.7f)
+        return m->chord.pcs[orr_randn(&m->rng, m->chord.npcs)];
+    return harm_degree_pc(m->key, m->scale, orr_randn(&m->rng, 7));
+}
+
+static float pan_rand(music_t *m) { return (orr_randf(&m->rng) - 0.5f) * 1.2f; }
+
+/* ---- generators ---------------------------------------------------------------- */
+static void gen_mote(music_t *m)
+{
+    float eff = eff_density(m, GEN_MOTE);
+    if (eff <= 0) return;
+    if (orr_randf(&m->rng) >= eff * 0.6f / 16.0f) return;
+    int reg = 72 + (int)(m->tilt_x * 12.0f);
+    if (m->mote_last < reg - 12 || m->mote_last > reg + 12) m->mote_last = harm_snap(m->key, m->scale, reg);
+    /* first-order Markov step: seconds and thirds most likely */
+    static const int8_t steps[8] = { -2, -1, -1, 1, 1, 2, 2, 3 };
+    int cand = harm_step(m->key, m->scale, m->mote_last, steps[orr_randn(&m->rng, 8)]);
+    if (m->chord.npcs && !harm_chord_has(&m->chord, cand) && orr_randf(&m->rng) < 0.7f) {
+        int up = harm_step(m->key, m->scale, cand, 1), dn = harm_step(m->key, m->scale, cand, -1);
+        if (harm_chord_has(&m->chord, up)) cand = up;
+        else if (harm_chord_has(&m->chord, dn)) cand = dn;
+    }
+    if (cand < reg - 14) cand = harm_step(m->key, m->scale, cand, 3);
+    if (cand > reg + 14) cand = harm_step(m->key, m->scale, cand, -3);
+    m->mote_last = cand;
+    dsp_note(&m->dsp, VT_BELL, harm_midi_hz((float)cand), 0.16f, pan_rand(m), GEN_MOTE);
+    ev_push(m, GEN_MOTE, nearest_ring(m), cand % 12, 120);
+}
+
+static void gen_orbit(music_t *m, float avgm)
+{
+    float eff = eff_density(m, GEN_ORBIT);
+    if (eff <= 0 || !m->chord.npcs) return;
+    int every = avgm >= 0.6f ? 2 : (avgm >= 0.3f ? 4 : 8);
+    if (m->tick16 % (uint32_t)every) return;
+    if (m->tick16 % 16 == 0 && --m->orbit_change <= 0) {
+        m->orbit_pat = orr_randn(&m->rng, 3);
+        m->orbit_change = 16 + orr_randn(&m->rng, 17);
+    }
+    /* the chord's tones in order, across two octaves */
+    int notes[8], nn = 0;
+    int pcs[4]; int np = m->chord.npcs;
+    for (int i = 0; i < np; i++) pcs[i] = m->chord.pcs[i];
+    for (int i = 0; i < np; i++) for (int j = i + 1; j < np; j++)
+        if (pcs[j] < pcs[i]) { int t = pcs[i]; pcs[i] = pcs[j]; pcs[j] = t; }
+    for (int o = 0; o < 2; o++) for (int i = 0; i < np; i++) notes[nn++] = 60 + 12 * o + pcs[i];
+    int idx;
+    if (m->orbit_pat == 0) idx = m->orbit_idx % nn;
+    else if (m->orbit_pat == 1) idx = nn - 1 - (m->orbit_idx % nn);
+    else idx = orr_randn(&m->rng, nn);
+    m->orbit_idx++;
+    if (orr_randf(&m->rng) > 0.35f + eff * 0.065f) return;
+    dsp_note(&m->dsp, VT_PLUCK, harm_midi_hz((float)notes[idx]), 0.13f, pan_rand(m) * 0.6f, GEN_ORBIT);
+    ev_push(m, GEN_ORBIT, nearest_ring(m), notes[idx] % 12, 90);
+}
+
+static int corr_scale_for(int scale)
+{
+    switch (scale) {
+    case SC_DORIAN: return SCALE_DORIAN;
+    case SC_PHRYGIAN: return SCALE_PHRYGIAN;
+    case SC_MAJPENT: return SCALE_MAJOR;
+    case SC_MINPENT: return SCALE_MINPENT;
+    default: return SCALE_MINOR;
+    }
+}
+
+static void drift_compose(music_t *m)
+{
+    gen_t *g = &m->drift_g;
+    memset(g, 0, sizeof *g);
+    g->key = (uint8_t)m->key;
+    g->scale = (uint8_t)corr_scale_for(m->scale);
+    g->style = orr_randn(&m->rng, 2) ? STYLE_SPARSE : STYLE_MINIMAL;
+    g->density = 5;
+    g->sync = 4; g->accent = 6; g->slide = 9; g->octave = 0;
+    g->mutation = 4; g->mode = EVO_DRIFT;
+    g->seed = (uint16_t)(orr_rand(&m->rng) | 1);     /* reseeded internally, never shown */
+    corr_generate(&m->drift_p, g, GEN_BASS);
+}
+
+static void gen_drift(music_t *m)
+{
+    float eff = eff_density(m, GEN_DRIFT);
+    if (m->tick16 % 2) return;                      /* half tempo: one step an eighth */
+    if (eff <= 0) {
+        if (m->drift_v && m->drift_v->type == VT_ACID && m->drift_v->gen_id == GEN_DRIFT)
+            dsp_release(m->drift_v, 0.2f);
+        m->drift_v = NULL;
+        return;
+    }
+    int step = m->drift_step;
+    m->drift_step = (step + 1) % NUM_STEPS;
+    if (step == 0 && m->tick16 % 128 == 0) {        /* every eight bars: DRIFT evolves */
+        pattern_t nxt;
+        corr_mutate(&nxt, &m->drift_p, NULL, &m->drift_g, EVO_DRIFT, 4, (uint16_t)orr_rand(&m->rng));
+        m->drift_p = nxt;
+    }
+    uint8_t fl = m->drift_p.flags[step];
+    int type = fl & STEP_TYPE_MASK;
+    int alive = m->drift_v && m->drift_v->type == VT_ACID && m->drift_v->gen_id == GEN_DRIFT;
+    if (type == STEP_REST) {
+        if (alive) dsp_release(m->drift_v, 0.25f);
+        m->drift_v = NULL; m->drift_prev_slide = 0; m->drift_level *= 0.5f;
+        return;
+    }
+    if (type == STEP_TIE) return;
+    /* thin the line by density: fewer notes when DRIFT is low */
+    float keep = 0.25f + eff * 0.075f;
+    int prob = (m->drift_p.prob[step] & 0x0F) + 1;
+    if (orr_randf(&m->rng) > keep * (float)prob / 8.0f) return;
+    int midi = harm_snap(m->key, m->scale, 24 + m->drift_p.note[step] % 24 + 12);
+    float hz = harm_midi_hz((float)midi);
+    float vel = fl & STEP_ACCENT ? 0.2f : 0.14f;
+    if (alive && m->drift_prev_slide) {
+        m->drift_v->freq_target = hz;               /* slide into it */
+    } else {
+        if (alive) dsp_release(m->drift_v, 0.03f);
+        m->drift_v = dsp_note(&m->dsp, VT_ACID, hz, vel, -0.15f, GEN_DRIFT);
+    }
+    m->drift_prev_slide = (fl & STEP_SLIDE) != 0;
+    m->drift_level = vel * 5.0f;
+    ev_push(m, GEN_DRIFT, -1, midi % 12, (int)(vel * 600));
+}
+
+static int euclid_hit(int k, int n, int i)
+{
+    return ((i * k) % n) < k;
+}
+
+static void gen_chime(music_t *m)
+{
+    float eff = eff_density(m, GEN_CHIME);
+    if (eff <= 0) return;
+    if (m->tick16 % 128 == 0 && m->tick16) m->chime_rot = (m->chime_rot + 1) % m->chime_n;
+    int i = (int)((m->tick16 + (uint32_t)m->chime_rot) % (uint32_t)m->chime_n);
+    if (!euclid_hit(m->chime_k, m->chime_n, i)) return;
+    if (orr_randf(&m->rng) > 0.2f + eff * 0.08f) return;
+    int pc = chord_pc(m);
+    int midi = harm_snap(m->key, m->scale, 84 + ((pc - 84 % 12) + 12) % 12);
+    dsp_note(&m->dsp, VT_FMBELL, harm_midi_hz((float)midi), 0.09f, pan_rand(m), GEN_CHIME);
+    ev_push(m, GEN_CHIME, nearest_ring(m), pc, 100);
+}
+
+/* ECHO listens on the control frame */
+static void echo_listen(music_t *m, int onset, int deg, int oct, float e)
+{
+    if (onset && m->ph_n < 16) {
+        if (m->ph_n == 0) { m->ph_start = (int)m->frame; m->ph_answered = 0; }
+        echo_note_t *n = &m->ph[m->ph_n++];
+        n->deg = (uint8_t)deg; n->oct = (int8_t)oct;
+        n->at = (uint16_t)((int)m->frame - m->ph_start);
+    }
+    if (e > 0.01f) { m->ph_quiet = 0; return; }
+    if (m->ph_n == 0) return;
+    if (++m->ph_quiet < 45) return;                 /* 1.5 s of quiet ends a phrase */
+    float eff = eff_density(m, GEN_ECHO);
+    if (!m->ph_answered && m->ph_n >= 2 && eff > 0 && m->ans_n == 0 &&
+        orr_randf(&m->rng) < 0.25f + eff * 0.075f) {
+        memcpy(m->ans, m->ph, sizeof m->ans);
+        m->ans_n = m->ph_n;
+        int swaps = 1 + orr_randn(&m->rng, 3);
+        for (int s = 0; s < swaps; s++) {
+            int j = orr_randn(&m->rng, m->ans_n);
+            /* swap for a chord tone: the degree whose pitch class is in the chord */
+            for (int d = 0; d < 7; d++) {
+                int dd = (m->ans[j].deg + d) % 8;
+                if (harm_chord_has(&m->chord, harm_degree_pc(m->key, m->scale, dd))) {
+                    m->ans[j].deg = (uint8_t)dd; break;
+                }
+            }
+        }
+        if (orr_randf(&m->rng) < 0.4f) {
+            int t = orr_randn(&m->rng, 2) ? 2 : -2;
+            for (int j = 0; j < m->ans_n; j++) {
+                int d = m->ans[j].deg + t;
+                int o = m->ans[j].oct;
+                if (d < 0) { d += 7; o--; } else if (d > 7) { d -= 7; o++; }
+                m->ans[j].deg = (uint8_t)d; m->ans[j].oct = (int8_t)orr_clampf((float)o, -2, 2);
+            }
+        }
+        m->ans_i = 0; m->ans_t = 0;
+        m->ans_wait = 30 + orr_randn(&m->rng, 61);  /* answers within 1-3 s */
+    }
+    m->ph_answered = 1;
+    m->ph_n = 0;
+}
+
+static void echo_play(music_t *m)
+{
+    if (!m->ans_n) return;
+    if (m->ans_wait > 0) { m->ans_wait--; return; }
+    while (m->ans_i < m->ans_n && m->ans[m->ans_i].at <= m->ans_t) {
+        echo_note_t *n = &m->ans[m->ans_i++];
+        if (m->ans_v && m->ans_v->type == VT_ECHO && m->ans_v->gen_id == GEN_ECHO)
+            dsp_release(m->ans_v, 0.15f);
+        int midi = harm_degree_midi(m->key, m->scale, n->deg, n->oct, BASE_MIDI);
+        m->ans_v = dsp_note(&m->dsp, VT_ECHO, harm_midi_hz((float)midi), 0.2f, 0.25f, GEN_ECHO);
+        m->ans_v->mix = m->osc_mix;
+        ev_push(m, GEN_ECHO, nearest_ring(m), midi % 12, 110);
+    }
+    m->ans_t++;
+    if (m->ans_i >= m->ans_n && m->ans_t > m->ans[m->ans_n - 1].at + 40) {
+        if (m->ans_v && m->ans_v->type == VT_ECHO && m->ans_v->gen_id == GEN_ECHO)
+            dsp_release(m->ans_v, 0.6f);
+        m->ans_v = NULL;
+        m->ans_n = 0;
+    }
+}
+
+static void piece_new(music_t *m)
+{
+    m->chime_k = 3 + orr_randn(&m->rng, 5);
+    m->chime_n = 8 + orr_randn(&m->rng, 9);
+    if (m->chime_k > m->chime_n) m->chime_k = m->chime_n;
+    m->chime_rot = 0;
+    m->orbit_pat = orr_randn(&m->rng, 3);
+    m->orbit_change = 16 + orr_randn(&m->rng, 17);
+    drift_compose(m);
+    m->drift_step = 0;
+}
+
+/* ---- the live voice: one control frame ------------------------------------------ */
+static void live_frame(music_t *m)
+{
+    float acc = m->crank_acc;
+    m->crank_acc = 0;
+    float raw = fabsf(acc);
+    m->speed += (raw - m->speed) * 0.34f;            /* about 80 ms smoothing */
+    m->since_rev++;
+    int onset = 0, legato = 0;
+    if (raw > 0.5f) {
+        int d = acc > 0 ? 1 : -1;
+        if (d != m->dir) {
+            if (m->dir != 0 && m->since_rev <= 4) legato = 1;   /* a rock: 120 ms */
+            m->since_rev = 0;
+            m->dir = d;
+        }
+    }
+    int deg = m->layer * 2 + (m->dir < 0 ? 1 : 0);
+    if (m->live_on && m->speed > 2.0f) {
+        float target = orr_clampf((m->speed - 2.0f) / 38.0f, 0.0f, 1.0f);
+        if (!m->sounding) { m->peak = 0; m->sounding = 1; onset = 1; }
+        m->energy += (target - m->energy) * 0.5f;
+        if (m->energy < 0.04f) m->energy = 0.04f;
+        if (m->energy > m->peak) m->peak = m->energy;
+        m->decay_s = 1.5f + 2.5f * m->peak;
+    } else if (m->sounding) {
+        m->energy *= expf(-4.6f / (ORR_FPS * m->decay_s));
+        if (m->energy < 0.002f) { m->energy = 0; m->sounding = 0; }
+    }
+    if (m->sounding && (deg != m->note_deg || m->octave != m->note_oct || m->layer != m->live_layer)) {
+        if (m->layer != m->live_layer) legato = 0;
+        if (!legato) onset = 1;
+        m->note_deg = deg; m->note_oct = m->octave; m->live_layer = m->layer;
+    }
+    if (onset) { m->note_deg = deg; m->note_oct = m->octave; }
+    chan_frame(m, &m->live, LIVE_ID, m->note_deg, m->note_oct, m->energy, legato, 1.0f, 1.0f, 0.0f, NULL);
+    if (m->energy > 0) m->idle = 0;
+    m->live_onset = onset && m->energy > 0;
+
+    ring_frame_t lf;
+    lf.deg = (uint8_t)m->note_deg; lf.oct = (int8_t)m->note_oct;
+    lf.energy = (uint8_t)(m->energy * 255.0f + 0.5f);
+    lf.flags = (uint8_t)legato;
+    if (m->rec == 1 && m->energy > 0.01f) { m->rec = 2; m->rec_n = 0; }
+    if (m->rec == 2) {
+        if (m->rec_n < ORR_MAX_RING_FRAMES) m->rec_f[m->rec_n++] = lf;
+        else rec_close(m);
+    }
+    for (int i = 0; i < ORR_RINGS; i++) {
+        ring_t *r = &m->ring[i];
+        if (r->used && r->dubbing && lf.energy) {
+            ring_frame_t *t = &r->f[r->pos];
+            if (lf.energy > t->energy) *t = lf;     /* heard on the next pass */
+        }
+    }
+}
+
+/* ---- rings: one control frame ---------------------------------------------------- */
+static void rings_frame(music_t *m)
+{
+    float dec = 1.0f / (m->mom_len_s * ORR_FPS);
+    for (int i = 0; i < ORR_RINGS; i++) {
+        ring_t *r = &m->ring[i];
+        if (!r->used) continue;
+        if (r->dying) {
+            if (--r->die <= 0) ring_clear(m, i);
+            continue;
+        }
+        r->momentum -= dec;
+        if (r->dubbing) r->momentum = 1.0f;
+        if (r->momentum <= 0.0f) {
+            r->momentum = 0.0f;
+            chan_off(&r->ch, i, 2.0f);              /* fades out over 2 s */
+            r->dying = 1; r->die = 60;
+            continue;
+        }
+        /* the detune from braking relaxes over about 10 s */
+        r->detune *= expf(-1.0f / (10.0f * ORR_FPS));
+        /* slow random pitch wander that grows as momentum falls */
+        r->wander_v += (orr_randf(&m->rng) - 0.5f) * 0.02f - r->wander * 0.01f;
+        r->wander_v *= 0.97f;
+        r->wander = orr_clampf(r->wander + r->wander_v, -1.0f, 1.0f);
+        ring_frame_t *fr = &r->f[r->pos];
+        float e = fr->energy * (1.0f / 255.0f);
+        if (m->scene >= 0 && orr_scenes[m->scene].echo_ring == i) {
+            int on = e > 0.05f && (r->ch.energy < 0.02f || (fr->deg != r->ch.deg && !(fr->flags & 1)));
+            m->call_onset = on; m->call_deg = fr->deg; m->call_oct = fr->oct;
+            m->call_e = e * mom_gain(r->momentum);
+        }
+        float cents = r->tune + r->detune + r->wander * 8.0f * (1.0f - r->momentum);
+        chan_frame(m, &r->ch, i, fr->deg, fr->oct, e, fr->flags & 1,
+                   mom_gain(r->momentum), 0.25f + 0.75f * r->momentum, cents,
+                   r->has_sample ? r->sample : NULL);
+        if (++r->pos >= r->nframes) r->pos = 0;
+        r->angle += ORR_TAU * r->momentum / (float)r->nframes;
+        if (r->angle > ORR_TAU) r->angle -= ORR_TAU;
+    }
+}
+
+/* ---- album scenes ---------------------------------------------------------------------- */
+static void scene_load(music_t *m, int idx)
+{
+    if (idx < 0 || idx >= ORR_SCENES) return;
+    const scene_t *s = &orr_scenes[idx];
+    for (int i = 0; i < ORR_RINGS; i++) ring_clear(m, i);
+    m->key = s->key; m->scale = s->scale; m->bpm = s->bpm;
+    m->dsp.dly_time_s = 0.75f * 60.0f / (float)m->bpm;
+    static piece_t sp;                       /* not the stage: the update loop may own it */
+    scene_to_piece(s, &sp);
+    for (int i = 0; i < s->nrings && i < ORR_RINGS; i++) {
+        piece_ring_t *pr = &sp.ring[i];
+        ring_from(m, i, pr->f, pr->nframes, pr->bars, pr->momentum);
+        m->ring[i].authored = 1;
+    }
+    if (s->twin_cents && s->nrings > 1) m->ring[1].tune = s->twin_cents;
+    m->scene = idx;
+    m->scene_t = 0;
+    memset(&m->chord, 0, sizeof m->chord);
+    piece_new(m);
+    m->end_fade = 1.0f; m->ended = 0; m->idle = 0;
+}
+
+static void scene_frame(music_t *m)
+{
+    if (m->scene < 0) return;
+    const scene_t *s = &orr_scenes[m->scene];
+    float prev = m->scene_t;
+    m->scene_t += 1.0f / ORR_FPS;
+    if (!s->nkeys) return;
+    /* densities follow the arc, interpolated between keyframes */
+    int k = 0;
+    while (k + 1 < s->nkeys && s->keys[k + 1].sec <= m->scene_t) k++;
+    const scene_key_t *a = &s->keys[k];
+    const scene_key_t *b = k + 1 < s->nkeys ? &s->keys[k + 1] : a;
+    float t = b->sec > a->sec ? (m->scene_t - a->sec) / (float)(b->sec - a->sec) : 0.0f;
+    t = orr_clampf(t, 0, 1);
+    for (int g = 0; g < ORR_GENS; g++) {
+        if (a->dens[g] < 0 && b->dens[g] < 0) { m->gen_on[g] = 0; continue; }
+        float da = a->dens[g] < 0 ? 0 : a->dens[g], db = b->dens[g] < 0 ? 0 : b->dens[g];
+        m->gen_on[g] = 1;
+        m->gen_dens[g] = (uint8_t)(da + (db - da) * t + 0.5f);
+    }
+    /* pushes at keyframes, only on rings the player has not taken over */
+    for (int j = 0; j < s->nkeys; j++) {
+        if (s->keys[j].sec > prev && s->keys[j].sec <= m->scene_t && s->keys[j].push) {
+            for (int i = 0; i < ORR_RINGS; i++)
+                if ((s->keys[j].push >> i) & 1 && m->ring[i].used && m->ring[i].authored && !m->ring[i].dying)
+                    m->ring[i].momentum = orr_clampf(m->ring[i].momentum + 0.5f, 0, 1);
+        }
+    }
+}
+
+/* ---- staging -------------------------------------------------------------------------- */
+static void stage_out(music_t *m)
+{
+    piece_t *p = &m->stage;
+    p->key = (uint8_t)m->key; p->scale = (uint8_t)m->scale; p->bpm = (uint8_t)m->bpm;
+    p->octave = (int8_t)m->octave;
+    memcpy(p->gen_on, m->gen_on, ORR_GENS);
+    memcpy(p->gen_dens, m->gen_dens, ORR_GENS);
+    p->glide_ms = (uint8_t)(m->glide_s * 1000.0f + 0.5f);
+    p->osc_mix = (uint8_t)(m->osc_mix * 100.0f + 0.5f);
+    for (int i = 0; i < ORR_RINGS; i++) {
+        ring_t *r = &m->ring[i];
+        piece_ring_t *pr = &p->ring[i];
+        pr->used = r->used && !r->dying;
+        if (!pr->used) { pr->nframes = 0; pr->has_sample = 0; continue; }
+        pr->bars = r->bars; pr->nframes = (uint16_t)r->nframes;
+        pr->momentum = r->momentum; pr->detune = r->detune;
+        memcpy(pr->f, r->f, sizeof(ring_frame_t) * (size_t)r->nframes);
+        pr->has_sample = r->has_sample;
+        if (r->has_sample) memcpy(pr->sample, r->sample, sizeof pr->sample);
+    }
+    m->stage_ready = 1;
+}
+
+static void stage_in(music_t *m)
+{
+    piece_t *p = &m->stage;
+    for (int i = 0; i < ORR_RINGS; i++) ring_clear(m, i);
+    m->key = p->key % 12; m->scale = p->scale % SC_COUNT;
+    m->bpm = p->bpm >= 60 && p->bpm <= 90 ? p->bpm : 72;
+    m->octave = p->octave;
+    memcpy(m->gen_on, p->gen_on, ORR_GENS);
+    memcpy(m->gen_dens, p->gen_dens, ORR_GENS);
+    m->glide_s = p->glide_ms * 0.001f;
+    m->osc_mix = p->osc_mix * 0.01f;
+    m->dsp.dly_time_s = 0.75f * 60.0f / (float)m->bpm;
+    for (int i = 0; i < ORR_RINGS; i++) {
+        piece_ring_t *pr = &p->ring[i];
+        if (!pr->used || pr->nframes == 0 || pr->nframes > ORR_MAX_RING_FRAMES) continue;
+        ring_from(m, i, pr->f, pr->nframes, pr->bars, pr->momentum);
+        m->ring[i].detune = pr->detune;
+        m->ring[i].has_sample = pr->has_sample;
+        if (pr->has_sample) memcpy(m->ring[i].sample, pr->sample, sizeof pr->sample);
+    }
+    m->scene = -1;
+    memset(&m->chord, 0, sizeof m->chord);
+    piece_new(m);
+    m->end_fade = 1.0f; m->ended = 0; m->idle = 0;
+}
+
+void music_snapshot_now(music_t *m) { stage_out(m); m->stage_ready = 0; }
+
+/* ---- commands ------------------------------------------------------------------------ */
+static void do_cmd(music_t *m, const cmd_t *c)
+{
+    switch (c->cmd) {
+    case CMD_INPUT:
+        m->crank_acc += c->f;
+        m->layer = c->a & 3;
+        m->octave = c->b;
+        m->live_on = c->c;
+        break;
+    case CMD_PUSH: {
+        if (c->a < 0 || c->a >= ORR_RINGS) break;
+        ring_t *r = &m->ring[c->a];
+        if (!r->used || r->dying) break;
+        r->authored = 0;
+        float amt = c->f / 10.0f * 0.02f;
+        r->momentum = orr_clampf(r->momentum + amt, 0.0f, 1.0f);
+        if (c->f < 0) r->detune = orr_clampf(r->detune + c->f * 0.5f, -20.0f, 0.0f);
+        m->idle = 0;
+        break;
+    }
+    case CMD_REC:
+        if (m->rec == 0) { m->rec = 1; m->rec_n = 0; }
+        else if (m->rec == 1) m->rec = 0;           /* armed, nothing played: cancel */
+        else rec_close(m);
+        break;
+    case CMD_DUB:
+        if (c->a >= 0 && c->a < ORR_RINGS && m->ring[c->a].used) {
+            ring_t *r = &m->ring[c->a];
+            r->dubbing = !r->dubbing;
+            r->authored = 0;
+            if (r->dubbing) r->momentum = 1.0f;
+        }
+        break;
+    case CMD_KEY: m->key = ((c->a % 12) + 12) % 12; break;
+    case CMD_SCALE: m->scale = ((c->a % SC_COUNT) + SC_COUNT) % SC_COUNT; drift_compose(m); break;
+    case CMD_BPM:
+        m->bpm = (int)orr_clampf((float)c->a, 60, 90);
+        m->dsp.dly_time_s = 0.75f * 60.0f / (float)m->bpm;
+        break;
+    case CMD_MOMLEN: m->mom_len_s = orr_clampf((float)c->a, 120, 240); break;
+    case CMD_GLIDE: m->glide_s = orr_clampf((float)c->a, 0, 200) * 0.001f; break;
+    case CMD_MIX: m->osc_mix = orr_clampf((float)c->a, 0, 100) * 0.01f; break;
+    case CMD_SPEAKER: m->dsp.speaker = c->a ? 1.0f : 0.0f; break;
+    case CMD_TILT:
+        m->tilt_x = orr_clampf(c->f, -1, 1); m->tilt_y = orr_clampf(c->g, -1, 1);
+        m->dsp.dly_fb = 0.35f + 0.1f * m->tilt_y;
+        break;
+    case CMD_GEN_ON: if (c->a >= 0 && c->a < ORR_GENS) m->gen_on[c->a] = (uint8_t)(c->b != 0); break;
+    case CMD_GEN_DENS: if (c->a >= 0 && c->a < ORR_GENS) m->gen_dens[c->a] = (uint8_t)orr_clampf((float)c->b, 0, 10); break;
+    case CMD_SCENE: scene_load(m, c->a); break;
+    case CMD_ALBUM: m->album = c->a != 0; break;
+    case CMD_TOUCH: m->idle = 0; if (m->ended || m->end_fade < 1.0f) { m->ended = 0; m->end_fade = 1.0f; } break;
+    case CMD_SAMPLE:
+        if (c->a >= 0 && c->a < ORR_RINGS && m->ring[c->a].used) {
+            memcpy(m->ring[c->a].sample, m->mic_buf, sizeof m->mic_buf);
+            m->ring[c->a].has_sample = 1;
+            chan_off(&m->ring[c->a].ch, c->a, 0.05f);   /* restart on the new waveform */
+        }
+        break;
+    case CMD_STAGE_OUT: stage_out(m); break;
+    case CMD_STAGE_IN: stage_in(m); break;
+    case CMD_CLEAR:
+        for (int i = 0; i < ORR_RINGS; i++) ring_clear(m, i);
+        m->scene = -1; break;
+    default: break;
+    }
+}
+
+/* ---- the control frame ------------------------------------------------------------- */
+static void control_frame(music_t *m)
+{
+    m->frame++;
+    live_frame(m);
+    rings_frame(m);
+    scene_frame(m);
+    chord_frame(m);
+    if (m->energy > 0 || m->scene < 0 || orr_scenes[m->scene].echo_ring < 0)
+        echo_listen(m, m->live_onset, m->note_deg, m->note_oct, m->energy);
+    else
+        echo_listen(m, m->call_onset, m->call_deg, m->call_oct, m->call_e);
+    m->call_onset = 0; m->call_e = 0;
+    echo_play(m);
+
+    /* endings: no ring moving and no input for 20 s */
+    int any = 0;
+    for (int i = 0; i < ORR_RINGS; i++) any |= m->ring[i].used;
+    if (any || m->energy > 0) m->idle = 0;
+    else m->idle++;
+    if (m->idle > 20 * ORR_FPS) {
+        m->end_fade -= 1.0f / (15.0f * ORR_FPS);
+        if (m->end_fade <= 0) {
+            m->end_fade = 0;
+            if (dsp_active(&m->dsp) == 0) m->ended = 1;
+        }
+    }
+
+    /* the screen's snapshot */
+    view_t *v = &m->view;
+    for (int i = 0; i < ORR_RINGS; i++) {
+        ring_t *r = &m->ring[i];
+        view_ring_t *vr = &v->ring[i];
+        vr->used = r->used;
+        vr->fading = r->used && (r->momentum < 0.35f || r->dying);
+        vr->dubbing = r->dubbing;
+        vr->has_sample = r->has_sample;
+        vr->momentum = r->momentum;
+        vr->angle = r->angle;
+        vr->energy = r->ch.energy;
+        vr->level = r->ch.level;
+        vr->bars = r->bars;
+    }
+    v->live_level = m->live.level;
+    v->live_on = (uint8_t)m->live_on;
+    v->rec = (uint8_t)m->rec;
+    v->rec_secs = m->rec == 2 ? m->rec_n / (float)ORR_FPS : 0;
+    v->key = (uint8_t)m->key; v->scale = (uint8_t)m->scale; v->bpm = (uint8_t)m->bpm;
+    memcpy(v->gen_on, m->gen_on, ORR_GENS);
+    memcpy(v->gen_dens, m->gen_dens, ORR_GENS);
+    v->avg_mom = avg_momentum(m);
+    v->end_fade = m->end_fade;
+    v->ended = (uint8_t)m->ended;
+    v->scene = (int8_t)m->scene;
+    v->scene_secs = m->scene_t;
+    v->album = (uint8_t)m->album;
+    m->drift_level *= 0.9f;
+    v->drift_level = m->drift_level;
+    v->active_voices = (uint8_t)dsp_active(&m->dsp);
+    v->frame = m->frame;
+}
+
+static void sixteenth(music_t *m)
+{
+    if (m->tick16 % 4 == 0) harm_chord_finish(&m->chord, m->key, m->scale);   /* each beat */
+    float avgm = avg_momentum(m);
+    gen_mote(m);
+    gen_orbit(m, avgm);
+    gen_drift(m);
+    gen_chime(m);
+    m->tick16++;
+}
+
+void music_init(music_t *m, uint32_t seed)
+{
+    memset(m, 0, sizeof *m);
+    dsp_init(&m->dsp);
+    m->rng.s = seed ? seed : 0x5EEDu;
+    m->key = 2; m->scale = SC_DORIAN; m->bpm = 72; m->octave = 0;
+    m->mom_len_s = 150.0f; m->glide_s = 0.0f; m->osc_mix = 0.7f;
+    m->gen_on[GEN_MOTE] = 1;  m->gen_dens[GEN_MOTE] = 4;
+    m->gen_on[GEN_CHIME] = 1; m->gen_dens[GEN_CHIME] = 3;
+    m->gen_on[GEN_ORBIT] = 0; m->gen_dens[GEN_ORBIT] = 5;
+    m->gen_on[GEN_DRIFT] = 0; m->gen_dens[GEN_DRIFT] = 3;
+    m->gen_on[GEN_ECHO] = 1;  m->gen_dens[GEN_ECHO] = 5;
+    m->live.deg = -1;
+    m->note_deg = 0;
+    m->live_layer = 0;
+    m->scene = -1;
+    m->end_fade = 1.0f;
+    m->frame_left = ORR_FRAME_SAMPLES;
+    m->s16_left = 0;
+    m->dsp.dly_time_s = 0.75f * 60.0f / (float)m->bpm;
+    for (int i = 0; i < ORR_RINGS; i++) m->ring[i].ch.deg = -1;
+    piece_new(m);
+    m->mote_last = 72;
+}
+
+static float bufL[ORR_BLOCK], bufR[ORR_BLOCK];
+
+void music_render(music_t *m, int16_t *L, int16_t *R, int n)
+{
+    while (m->qt != m->qh) { do_cmd(m, &m->q[m->qt % CMDQ]); m->qt++; }
+    int done = 0;
+    while (done < n) {
+        int len = n - done;
+        if (len > ORR_BLOCK) len = ORR_BLOCK;
+        if (len > m->frame_left) len = m->frame_left;
+        int s16 = (int)ceilf(m->s16_left);
+        if (s16 <= 0) {
+            sixteenth(m);
+            m->s16_left += (float)ORR_SR * 60.0f / ((float)m->bpm * 4.0f);
+            s16 = (int)ceilf(m->s16_left);
+        }
+        if (len > s16) len = s16;
+        if (len < 1) len = 1;
+        memset(bufL, 0, sizeof(float) * (size_t)len);
+        memset(bufR, 0, sizeof(float) * (size_t)len);
+        dsp_render(&m->dsp, bufL, bufR, len);
+        dsp_master(&m->dsp, bufL, bufR, L + done, R ? R + done : NULL, len);
+        done += len;
+        m->frame_left -= len;
+        m->s16_left -= (float)len;
+        if (m->frame_left <= 0) { m->frame_left += ORR_FRAME_SAMPLES; control_frame(m); }
+    }
+}

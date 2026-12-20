@@ -1,0 +1,851 @@
+/*
+ * ORRERY -- a Synth Centric release
+ * Screens and input.
+ */
+#include <stdio.h>
+#include <math.h>
+#include "ui.h"
+#include "gfx.h"
+#include "music.h"
+#include "harmony.h"
+#include "save.h"
+
+const char *const ui_view_names[VIEW_COUNT] = { "Play", "Tank", "Album", "Slots", "Settings" };
+
+enum { S_BOOT, S_TITLE, S_INTRO, S_PLAY, S_TANK, S_ALBUM, S_SLOTS, S_SETTINGS, S_ABOUT };
+
+#define HOLD_F   15     /* 500 ms */
+#define SHORT_F  12     /* 400 ms */
+#define NPART    48
+#define RING_R   28
+#define LIVE_R   10
+
+static const int ring_x[ORR_RINGS] = { 135, 265, 135, 265 };
+static const int ring_y[ORR_RINGS] = { 76, 76, 174, 174 };
+#define LIVE_X 200
+#define LIVE_Y 125
+
+typedef struct {
+    uint8_t bpm, momlen_10, glide_10, mix_10, tilt, mic, speaker, firstrun_done;
+} settings_t;
+
+typedef struct { uint8_t used, key, scale, rings, bars[ORR_RINGS]; uint32_t date; } slot_meta_t;
+
+typedef struct {
+    uint8_t type, ring;
+    float x, y, vx, vy, a, r, life, max;
+} part_t;
+
+static struct {
+    const ui_platform_t *P;
+    music_t *M;
+    int screen, sframes;
+    uint32_t frame;
+    int focus;                 /* 0 = LIVE, 1..4 = ring                 */
+    int octave;
+    settings_t set;
+    int dhold[4]; uint8_t dfired[4];
+    int tank_sel, album_sel, slot_sel, slot_menu, slot_choice, set_sel;
+    float crank_menu;
+    int pending_save;          /* slot + 1 while waiting for the stage   */
+    slot_meta_t slot[4];
+    part_t part[NPART];
+    int menu_key, menu_scale, menu_view, menu_dirty;
+    int resume_ok, intro_card;
+    int mic_ring;              /* ring + 1 while sampling               */
+    char toast[32]; int toast_f;
+    float spin;                /* title ring                             */
+    int accel_on;
+} U;
+
+static uint8_t filebuf[SAVE_MAX_BYTES];
+static piece_t tmp_piece;
+
+static void post(int cmd, int a, int b, int c, float f, float g)
+{
+    cmd_t k; k.cmd = (uint8_t)cmd; k.a = (int16_t)a; k.b = (int16_t)b; k.c = (int16_t)c; k.f = f; k.g = g;
+    music_post(U.M, &k);
+}
+
+static void toast(const char *s) { snprintf(U.toast, sizeof U.toast, "%s", s); U.toast_f = 50; }
+
+static void go(int s) { U.screen = s; U.sframes = 0; U.crank_menu = 0; }
+
+/* ---- settings ------------------------------------------------------------------ */
+static void settings_defaults(settings_t *s)
+{
+    s->bpm = 72; s->momlen_10 = 15; s->glide_10 = 0; s->mix_10 = 7;
+    s->tilt = 0; s->mic = 0; s->speaker = 0; s->firstrun_done = 0;
+}
+
+static void settings_save(void)
+{
+    uint8_t b[12] = { 'O', 'R', 'S', '1' };
+    memcpy(b + 4, &U.set, sizeof U.set);
+    U.P->file_write("settings.bin", b, 4 + (int)sizeof U.set);
+}
+
+static void settings_load(void)
+{
+    uint8_t b[16];
+    settings_defaults(&U.set);
+    int n = U.P->file_read("settings.bin", b, sizeof b);
+    if (n == 4 + (int)sizeof U.set && memcmp(b, "ORS1", 4) == 0) memcpy(&U.set, b + 4, sizeof U.set);
+    if (U.set.bpm < 60 || U.set.bpm > 90) U.set.bpm = 72;
+    if (U.set.momlen_10 < 12 || U.set.momlen_10 > 24) U.set.momlen_10 = 15;
+    if (U.set.glide_10 > 20) U.set.glide_10 = 0;
+    if (U.set.mix_10 > 10) U.set.mix_10 = 7;
+}
+
+static int speaker_active(void)
+{
+    if (U.set.speaker == 1) return 1;
+    if (U.set.speaker == 2) return 0;
+    return !(U.P->headphones && U.P->headphones());   /* AUTO: on unless headphones are in */
+}
+
+static void settings_apply(void)
+{
+    post(CMD_BPM, U.set.bpm, 0, 0, 0, 0);
+    post(CMD_MOMLEN, U.set.momlen_10 * 10, 0, 0, 0, 0);
+    post(CMD_GLIDE, U.set.glide_10 * 10, 0, 0, 0, 0);
+    post(CMD_MIX, U.set.mix_10 * 10, 0, 0, 0, 0);
+    post(CMD_SPEAKER, speaker_active(), 0, 0, 0, 0);
+}
+
+/* ---- slots ------------------------------------------------------------------------ */
+static const char *slot_file(int i)
+{
+    static char n[24];
+    snprintf(n, sizeof n, "slot%d.orr", i + 1);
+    return n;
+}
+
+static void slot_meta_load(void)
+{
+    for (int i = 0; i < 4; i++) {
+        slot_meta_t *s = &U.slot[i];
+        memset(s, 0, sizeof *s);
+        int n = U.P->file_read(slot_file(i), filebuf, sizeof filebuf);
+        uint32_t date = 0;
+        if (n > 0 && save_read(&tmp_piece, &date, filebuf, n)) {
+            s->used = 1; s->date = date; s->key = tmp_piece.key; s->scale = tmp_piece.scale;
+            for (int r = 0; r < ORR_RINGS; r++)
+                if (tmp_piece.ring[r].used) { s->rings |= (uint8_t)(1 << r); s->bars[r] = tmp_piece.ring[r].bars; }
+        }
+    }
+}
+
+static int piece_load_file(const char *name)
+{
+    int n = U.P->file_read(name, filebuf, sizeof filebuf);
+    uint32_t date;
+    if (n <= 0 || !save_read(music_stage(U.M), &date, filebuf, n)) return 0;
+    U.octave = music_stage(U.M)->octave;
+    post(CMD_STAGE_IN, 0, 0, 0, 0, 0);
+    return 1;
+}
+
+static int piece_write_stage(const char *name)
+{
+    uint32_t now = U.P->now ? U.P->now() : 0;
+    int n = save_write(music_stage(U.M), now, filebuf, sizeof filebuf);
+    return n > 0 && U.P->file_write(name, filebuf, n);
+}
+
+static void date_str(uint32_t secs, char *out)
+{
+    /* days since 2000-01-01 to a civil date (Howard Hinnant's algorithm) */
+    int32_t z = (int32_t)(secs / 86400u) + 10957 + 719468;
+    int32_t era = z / 146097;
+    int32_t doe = z - era * 146097;
+    int32_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    int32_t y = yoe + era * 400;
+    int32_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    int32_t mp = (5 * doy + 2) / 153;
+    int32_t d = doy - (153 * mp + 2) / 5 + 1;
+    int32_t mo = mp < 10 ? mp + 3 : mp - 9;
+    if (mo <= 2) y++;
+    snprintf(out, 16, "%04d-%02d-%02d", (int)y % 10000, (int)mo % 100, (int)d % 100);
+}
+
+/* ---- particles ----------------------------------------------------------------- */
+static void part_spawn(const note_ev_t *e)
+{
+    part_t *p = NULL;
+    for (int i = 0; i < NPART; i++) if (U.part[i].life <= 0) { p = &U.part[i]; break; }
+    if (!p) return;
+    int r = e->ring >= 0 && e->ring < ORR_RINGS ? e->ring : (int)(U.frame % ORR_RINGS);
+    float a = (float)((U.frame * 37 + e->pc * 53) % 628) * 0.01f;
+    p->type = e->gen; p->ring = (uint8_t)r; p->a = a;
+    float cx = (float)ring_x[r], cy = (float)ring_y[r];
+    switch (e->gen) {
+    case GEN_MOTE:
+        p->r = RING_R + 8.0f;
+        p->x = cx + sinf(a) * p->r; p->y = cy - cosf(a) * p->r;
+        p->vx = sinf(a) * 0.35f; p->vy = -cosf(a) * 0.35f;
+        p->max = p->life = 45.0f + (float)(e->pc * 7 % 45); break;
+    case GEN_ORBIT:
+        p->r = RING_R + 11.0f; p->max = p->life = 45.0f; p->vx = 0.09f; break;
+    case GEN_CHIME:
+        p->r = RING_R + 5.0f; p->max = p->life = 18.0f; break;
+    case GEN_ECHO:
+        p->x = LIVE_X; p->y = LIVE_Y;
+        p->vx = (cx - LIVE_X) / 60.0f; p->vy = (cy - LIVE_Y) / 60.0f;
+        p->max = p->life = 60.0f; break;
+    default:
+        p->life = 0; break;
+    }
+}
+
+static void part_step(float tilt)
+{
+    for (int i = 0; i < NPART; i++) {
+        part_t *p = &U.part[i];
+        if (p->life <= 0) continue;
+        p->life -= 1.0f;
+        if (p->type == GEN_MOTE) { p->x += p->vx + tilt * 0.4f; p->y += p->vy; }
+        else if (p->type == GEN_ORBIT) p->a += p->vx;
+        else if (p->type == GEN_ECHO) { p->x += p->vx; p->y += p->vy; }
+    }
+}
+
+static void part_draw(void)
+{
+    for (int i = 0; i < NPART; i++) {
+        part_t *p = &U.part[i];
+        if (p->life <= 0) continue;
+        int fade = p->life < p->max * 0.33f;
+        if (fade && ((U.frame + (uint32_t)i) & 1)) continue;
+        float cx = (float)ring_x[p->ring], cy = (float)ring_y[p->ring];
+        switch (p->type) {
+        case GEN_MOTE: gfx_fill((int)p->x, (int)p->y, 2, 2, C_LIGHT); break;
+        case GEN_ORBIT: {
+            int x = (int)(cx + sinf(p->a) * p->r), y = (int)(cy - cosf(p->a) * p->r);
+            gfx_fill(x, y, 2, 2, C_LIGHT); break;
+        }
+        case GEN_CHIME: {
+            float r0 = p->r + (1.0f - p->life / p->max) * 6.0f;
+            gfx_line((int)(cx + sinf(p->a) * r0), (int)(cy - cosf(p->a) * r0),
+                     (int)(cx + sinf(p->a) * (r0 + 5)), (int)(cy - cosf(p->a) * (r0 + 5)), C_LIGHT);
+            break;
+        }
+        case GEN_ECHO:
+            if (((int)p->life & 3) == 0) gfx_pixel((int)p->x, (int)p->y, C_LIGHT);
+            gfx_pixel((int)p->x, (int)p->y, C_LIGHT);
+            break;
+        }
+    }
+}
+
+/* ---- drawing pieces ------------------------------------------------------------ */
+static void status_line(const char *mid, const char *right)
+{
+    const view_t *v = music_view(U.M);
+    char l[40];
+    snprintf(l, sizeof l, "%s %s  OCT %+d", harm_key_names[v->key], harm_scale_short[v->scale], U.octave);
+    gfx_text(6, 4, F_MAIN, 1, C_LIGHT, l);
+    if (mid) gfx_text_c(200, 4, F_MAIN, 1, C_LIGHT, mid);
+    if (right) gfx_text_r(394, 4, F_MAIN, 1, C_LIGHT, right);
+    gfx_hline(0, 14, GFX_W, C_LIGHT);
+}
+
+static void title_bar(const char *l, const char *m, const char *r)
+{
+    if (l) gfx_text(6, 4, F_MAIN, 1, C_LIGHT, l);
+    if (m) gfx_text_c(200, 4, F_MAIN, 1, C_LIGHT, m);
+    if (r) gfx_text_r(394, 4, F_MAIN, 1, C_LIGHT, r);
+    gfx_hline(0, 14, GFX_W, C_LIGHT);
+}
+
+static void draw_ring(int i, const view_ring_t *r, int focused)
+{
+    int cx = ring_x[i], cy = ring_y[i];
+    if (!r->used) {
+        gfx_circle(cx, cy, RING_R, 1, 1, 4, C_LIGHT);
+        gfx_text_c(cx, cy - 2, F_SMALL, 1, C_LIGHT, "EMPTY");
+    } else {
+        float lvl = orr_clampf(r->level * 1.6f, 0, 1);
+        int w = (int)(lvl * 14.0f + 0.5f);
+        gfx_halo(cx, cy, RING_R + 3, w, lvl);
+        gfx_disc(cx, cy, RING_R + 2, C_DARK);
+        if (r->fading) gfx_circle(cx, cy, RING_R, 1, 5, 3, C_LIGHT);
+        else gfx_circle(cx, cy, RING_R, 2, 0, 0, C_LIGHT);
+        float a = r->angle;
+        /* the rotating rim mark and the lit segment of what is sounding */
+        gfx_thick_line(cx + (int)(sinf(a) * (RING_R - 1)), cy - (int)(cosf(a) * (RING_R - 1)),
+                       cx + (int)(sinf(a) * (RING_R + 5)), cy - (int)(cosf(a) * (RING_R + 5)), 2, C_LIGHT);
+        if (r->energy > 0.04f && r->momentum > 0.02f)
+            gfx_arc(cx, cy, RING_R, 5, a, a + 0.25f + r->energy * 1.4f, C_LIGHT);
+        if (r->dubbing) gfx_text_c(cx, cy - 3, F_SMALL, 1, C_LIGHT, "DUB");
+        else if (r->has_sample) gfx_text_c(cx, cy - 3, F_SMALL, 1, C_LIGHT, "~");
+    }
+    if (focused) {
+        int e = RING_R + 10, k = 7;
+        gfx_hline(cx - e, cy - e, k, C_LIGHT); gfx_vline(cx - e, cy - e, k, C_LIGHT);
+        gfx_hline(cx + e - k + 1, cy - e, k, C_LIGHT); gfx_vline(cx + e, cy - e, k, C_LIGHT);
+        gfx_hline(cx - e, cy + e, k, C_LIGHT); gfx_vline(cx - e, cy + e - k + 1, k, C_LIGHT);
+        gfx_hline(cx + e - k + 1, cy + e, k, C_LIGHT); gfx_vline(cx + e, cy + e - k + 1, k, C_LIGHT);
+    }
+}
+
+static void draw_live(const view_t *v, int focused)
+{
+    float lvl = orr_clampf(v->live_level * 1.6f, 0, 1);
+    if (lvl > 0.01f) {
+        gfx_halo(LIVE_X, LIVE_Y, LIVE_R + 3, (int)(lvl * 12.0f), lvl);
+        gfx_disc(LIVE_X, LIVE_Y, LIVE_R + 2, C_DARK);
+        gfx_circle(LIVE_X, LIVE_Y, LIVE_R, 2, 0, 0, C_LIGHT);
+        gfx_disc(LIVE_X, LIVE_Y, 2, C_LIGHT);
+    } else if (focused) {
+        gfx_circle(LIVE_X, LIVE_Y, LIVE_R, 1, 2, 3, C_LIGHT);
+    }
+    if (focused) {
+        int e = LIVE_R + 7, k = 4;
+        gfx_hline(LIVE_X - e, LIVE_Y - e, k, C_LIGHT); gfx_vline(LIVE_X - e, LIVE_Y - e, k, C_LIGHT);
+        gfx_hline(LIVE_X + e - k + 1, LIVE_Y - e, k, C_LIGHT); gfx_vline(LIVE_X + e, LIVE_Y - e, k, C_LIGHT);
+        gfx_hline(LIVE_X - e, LIVE_Y + e, k, C_LIGHT); gfx_vline(LIVE_X - e, LIVE_Y + e - k + 1, k, C_LIGHT);
+        gfx_hline(LIVE_X + e - k + 1, LIVE_Y + e, k, C_LIGHT); gfx_vline(LIVE_X + e, LIVE_Y + e - k + 1, k, C_LIGHT);
+    }
+}
+
+static void draw_drift(const view_t *v)
+{
+    if (!v->gen_on[GEN_DRIFT] || v->drift_level < 0.02f) return;
+    float amp = 2.0f + v->drift_level * 6.0f;
+    int py = 226;
+    for (int x = 12; x < 388; x++) {
+        int y = 226 + (int)(sinf((float)x * 0.08f + (float)U.frame * 0.05f) * amp);
+        gfx_line(x - 1, py, x, y, C_LIGHT);
+        py = y;
+    }
+}
+
+static void draw_toast(void)
+{
+    if (U.toast_f <= 0) return;
+    U.toast_f--;
+    int w = gfx_text_w(F_MAIN, 1, U.toast) + 12;
+    gfx_fill(200 - w / 2, 214, w, 14, C_DARK);
+    gfx_frame(200 - w / 2, 214, w, 14, C_LIGHT);
+    gfx_text_c(200, 218, F_MAIN, 1, C_LIGHT, U.toast);
+}
+
+/* ---- PLAY ------------------------------------------------------------------------ */
+static int ring_used(int i) { return music_view(U.M)->ring[i].used; }
+
+static void focus_step(int d)
+{
+    for (int k = 0; k < 5; k++) {
+        U.focus = (U.focus + d + 5) % 5;
+        if (U.focus == 0 || ring_used(U.focus - 1)) return;
+    }
+    U.focus = 0;
+}
+
+/* d-pad short press / hold: returns 1 = short, 2 = hold, 0 = nothing (per button) */
+static int dpad(const ui_input_t *in, int idx, uint32_t bit)
+{
+    int r = 0;
+    if (in->held & bit) {
+        U.dhold[idx]++;
+        if (U.dhold[idx] == HOLD_F && !U.dfired[idx]) { U.dfired[idx] = 1; r = 2; }
+    } else {
+        if (U.dhold[idx] > 0 && !U.dfired[idx] && U.dhold[idx] < SHORT_F) r = 1;
+        U.dhold[idx] = 0; U.dfired[idx] = 0;
+    }
+    return r;
+}
+
+static void play_input(const ui_input_t *in)
+{
+    const view_t *v = music_view(U.M);
+    if (U.focus > 0 && !ring_used(U.focus - 1)) U.focus = 0;
+    int up = dpad(in, 0, BTN_UP), dn = dpad(in, 1, BTN_DOWN);
+    int lf = dpad(in, 2, BTN_LEFT), rt = dpad(in, 3, BTN_RIGHT);
+    if (up == 1 && U.octave < 2) U.octave++;
+    if (dn == 1 && U.octave > -2) U.octave--;
+    if (lf == 1) focus_step(-1);
+    if (rt == 1) focus_step(1);
+    if (dn == 2) {
+        if (in->held & BTN_B) { go(S_TANK); return; }
+        post(CMD_REC, 0, 0, 0, 0, 0);
+        if (v->rec == 2) toast("LOOP CLOSED");
+    }
+    if (up == 2 && U.focus > 0) {
+        post(CMD_DUB, U.focus - 1, 0, 0, 0, 0);
+        toast(v->ring[U.focus - 1].dubbing ? "DUB OFF" : "OVERDUB");
+    }
+    if (lf == 2 && U.focus > 0) {
+        if (U.set.mic && U.P->mic) { U.mic_ring = U.focus; U.P->mic(1); toast("SAMPLING"); }
+        else toast("MIC IS OFF IN SETTINGS");
+    }
+    int layer = ((in->held & BTN_A) ? 1 : 0) + ((in->held & BTN_B) ? 2 : 0);
+    int ring_focus = U.focus > 0;
+    int dubbing = ring_focus && v->ring[U.focus - 1].dubbing;
+    int live = !in->docked && (!ring_focus || dubbing);
+    if (ring_focus && !dubbing && !in->docked && in->crank != 0.0f)
+        post(CMD_PUSH, U.focus - 1, 0, 0, in->crank, 0);
+    post(CMD_INPUT, layer, U.octave, live, live ? in->crank : 0.0f, 0);
+}
+
+static void play_draw(const ui_input_t *in)
+{
+    const view_t *v = music_view(U.M);
+    char mid[16], right[16];
+    if (U.focus == 0) snprintf(mid, sizeof mid, "LIVE");
+    else snprintf(mid, sizeof mid, "RING %d", U.focus);
+    if (v->rec == 2) snprintf(right, sizeof right, "REC %dS", (int)v->rec_secs);
+    else if (v->rec == 1) snprintf(right, sizeof right, "ARMED");
+    else if (in->docked) snprintf(right, sizeof right, "ALBUM");
+    else snprintf(right, sizeof right, "REC -");
+    status_line(mid, right);
+    for (int i = 0; i < ORR_RINGS; i++) draw_ring(i, &v->ring[i], U.focus == i + 1);
+    draw_live(v, U.focus == 0);
+    part_draw();
+    draw_drift(v);
+    if (v->rec == 2 && (U.frame / 8) % 2) gfx_disc(LIVE_X, LIVE_Y - 22, 2, C_LIGHT);
+    if (v->ended) {
+        gfx_fill(150, 116, 100, 16, C_DARK);
+        gfx_text_c(200, 120, F_MAIN, 1, C_LIGHT, "- END -");
+    }
+    if (v->scene >= 0 && U.sframes < 90)
+        gfx_text_c(200, 222, F_MAIN, 1, C_LIGHT, orr_scenes[v->scene].name);
+}
+
+/* ---- TANK ------------------------------------------------------------------------ */
+static const char *const gen_desc[ORR_GENS] = {
+    "SPARSE NOTES DRIFTING PAST", "ARPEGGIOS AT RING SPEED", "A SLOW, QUIET ACID LINE",
+    "ANSWERS YOUR LAST PHRASE", "EUCLIDEAN BELLS AT THE EDGES"
+};
+
+static void glyph_gen(int g, int x, int y)
+{
+    switch (g) {
+    case GEN_MOTE: gfx_fill(x, y + 6, 2, 2, C_LIGHT); gfx_fill(x + 7, y + 2, 2, 2, C_LIGHT);
+                   gfx_fill(x + 13, y + 9, 2, 2, C_LIGHT); gfx_fill(x + 5, y + 11, 2, 2, C_LIGHT); break;
+    case GEN_ORBIT: gfx_circle(x + 8, y + 7, 6, 1, 0, 0, C_LIGHT); gfx_fill(x + 14, y + 1, 2, 2, C_LIGHT); break;
+    case GEN_DRIFT:
+        for (int i = 0; i < 16; i++) gfx_pixel(x + i, y + 7 + (int)(sinf((float)i * 0.8f) * 3.0f), C_LIGHT);
+        break;
+    case GEN_ECHO: gfx_hline(x, y + 7, 5, C_LIGHT); gfx_hline(x + 7, y + 7, 4, C_LIGHT);
+                   gfx_hline(x + 13, y + 7, 2, C_LIGHT); break;
+    case GEN_CHIME: gfx_vline(x + 8, y, 4, C_LIGHT); gfx_vline(x + 8, y + 11, 4, C_LIGHT);
+                    gfx_hline(x + 1, y + 7, 4, C_LIGHT); gfx_hline(x + 12, y + 7, 4, C_LIGHT); break;
+    }
+}
+
+static void tank_input(const ui_input_t *in)
+{
+    const view_t *v = music_view(U.M);
+    if (in->pushed & BTN_B) { go(S_PLAY); return; }
+    if (in->pushed & BTN_UP) U.tank_sel = (U.tank_sel + ORR_GENS - 1) % ORR_GENS;
+    if (in->pushed & BTN_DOWN) U.tank_sel = (U.tank_sel + 1) % ORR_GENS;
+    if (in->pushed & BTN_A) post(CMD_GEN_ON, U.tank_sel, !v->gen_on[U.tank_sel], 0, 0, 0);
+    U.crank_menu += in->crank;
+    int d = v->gen_dens[U.tank_sel];
+    while (U.crank_menu >= 30.0f) { U.crank_menu -= 30.0f; if (d < 10) d++; }
+    while (U.crank_menu <= -30.0f) { U.crank_menu += 30.0f; if (d > 0) d--; }
+    if (d != v->gen_dens[U.tank_sel]) post(CMD_GEN_DENS, U.tank_sel, d, 0, 0, 0);
+    post(CMD_INPUT, 0, U.octave, 0, 0, 0);
+}
+
+static void tank_draw(void)
+{
+    const view_t *v = music_view(U.M);
+    title_bar("TANK", "5 GENERATORS", "B BACK");
+    for (int g = 0; g < ORR_GENS; g++) {
+        int y = 24 + g * 41;
+        if (g == U.tank_sel) gfx_frame(10, y, 380, 36, C_LIGHT);
+        glyph_gen(g, 22, y + 10);
+        gfx_text(52, y + 9, F_MAIN, 2, C_LIGHT, gen_names[g]);
+        gfx_text(52, y + 26, F_SMALL, 1, C_LIGHT, gen_desc[g]);
+        for (int b = 0; b < 10; b++) {
+            int x = 238 + b * 10;
+            gfx_frame(x, y + 11, 8, 13, C_LIGHT);
+            if (v->gen_on[g] && b < v->gen_dens[g]) gfx_fill(x + 2, y + 13, 4, 9, C_LIGHT);
+        }
+        gfx_text_r(380, y + 14, F_MAIN, 1, C_LIGHT, v->gen_on[g] ? "ON" : "OFF");
+    }
+}
+
+/* ---- ALBUM ----------------------------------------------------------------------- */
+static void album_input(const ui_input_t *in)
+{
+    if (in->pushed & BTN_B) { go(S_PLAY); return; }
+    if (in->pushed & BTN_UP) U.album_sel = (U.album_sel + ORR_SCENES - 1) % ORR_SCENES;
+    if (in->pushed & BTN_DOWN) U.album_sel = (U.album_sel + 1) % ORR_SCENES;
+    U.crank_menu += in->crank;
+    while (U.crank_menu >= 40.0f) { U.crank_menu -= 40.0f; U.album_sel = (U.album_sel + 1) % ORR_SCENES; }
+    while (U.crank_menu <= -40.0f) { U.crank_menu += 40.0f; U.album_sel = (U.album_sel + ORR_SCENES - 1) % ORR_SCENES; }
+    if (in->pushed & BTN_A) {
+        post(CMD_SCENE, U.album_sel, 0, 0, 0, 0);
+        U.octave = 0; U.focus = 0;
+        go(S_PLAY);
+        return;
+    }
+    post(CMD_INPUT, 0, U.octave, 0, 0, 0);
+}
+
+static void album_draw(const ui_input_t *in)
+{
+    title_bar("ALBUM", "8 SCENES", in->docked ? "DOCKED" : "A LOAD");
+    for (int s = 0; s < ORR_SCENES; s++) {
+        int y = 20 + s * 26;
+        const scene_t *sc = &orr_scenes[s];
+        int sel = s == U.album_sel;
+        if (sel) gfx_fill(8, y, 222, 23, C_LIGHT);
+        int c = sel ? C_DARK : C_LIGHT;
+        char n[4]; snprintf(n, sizeof n, "%d", s + 1);
+        gfx_text(16, y + 8, F_MAIN, 1, c, n);
+        gfx_text(32, y + 8, F_MAIN, 1, c, sc->name);
+        char k[24]; snprintf(k, sizeof k, "%s %s", harm_key_names[sc->key], harm_scale_short[sc->scale]);
+        gfx_text_r(224, y + 9, F_SMALL, 1, c, k);
+    }
+    gfx_vline(240, 22, 206, C_LIGHT);
+    const scene_t *sc = &orr_scenes[U.album_sel];
+    /* a small picture of the scene's rings */
+    for (int r = 0; r < sc->nrings; r++) {
+        int cx = 282 + (r % 2) * 52, cy = 52 + (r / 2) * 46;
+        gfx_halo(cx, cy, 20, 8, sc->ring[r].momentum * 0.7f);
+        gfx_disc(cx, cy, 19, C_DARK);
+        gfx_circle(cx, cy, 17, 2, 0, 0, C_LIGHT);
+        float a = (float)U.frame * 0.02f * (float)(r + 1);
+        gfx_arc(cx, cy, 17, 4, a, a + 0.8f, C_LIGHT);
+    }
+    gfx_text(252, 150, F_MAIN, 1, C_LIGHT, sc->name);
+    char b[48]; snprintf(b, sizeof b, "%d BPM  %d RINGS", sc->bpm, sc->nrings);
+    gfx_text(252, 164, F_SMALL, 1, C_LIGHT, b);
+    /* the note, wrapped */
+    char line[40]; int lx = 0, ly = 178; const char *p = sc->note;
+    while (*p) {
+        int n = 0; while (p[n] && p[n] != ' ') n++;
+        if (lx + n > 30) { line[lx] = 0; gfx_text(252, ly, F_SMALL, 1, C_LIGHT, line); ly += 8; lx = 0; }
+        memcpy(line + lx, p, (size_t)n); lx += n;
+        p += n; if (*p == ' ') { line[lx++] = ' '; p++; }
+    }
+    line[lx] = 0; gfx_text(252, ly, F_SMALL, 1, C_LIGHT, line);
+    gfx_text(252, 214, F_SMALL, 1, C_LIGHT, "UNDOCK THE CRANK TO TAKE OVER");
+}
+
+/* ---- SLOTS ------------------------------------------------------------------------- */
+static void slots_input(const ui_input_t *in)
+{
+    post(CMD_INPUT, 0, U.octave, 0, 0, 0);
+    if (U.pending_save) {
+        if (music_stage_ready(U.M)) {
+            int i = U.pending_save - 1;
+            U.pending_save = 0;
+            music_stage(U.M)->octave = (int8_t)U.octave;
+            toast(piece_write_stage(slot_file(i)) ? "SAVED" : "COULD NOT SAVE");
+            slot_meta_load();
+        }
+        return;
+    }
+    if (U.slot_menu) {
+        if (in->pushed & BTN_B) { U.slot_menu = 0; return; }
+        if (in->pushed & BTN_LEFT) U.slot_choice = (U.slot_choice + 2) % 3;
+        if (in->pushed & BTN_RIGHT) U.slot_choice = (U.slot_choice + 1) % 3;
+        if (in->pushed & BTN_A) {
+            U.slot_menu = 0;
+            if (U.slot_choice == 0) {
+                if (piece_load_file(slot_file(U.slot_sel))) { toast("LOADED"); U.focus = 0; go(S_PLAY); }
+                else toast("COULD NOT LOAD");
+            } else if (U.slot_choice == 1) {
+                U.pending_save = U.slot_sel + 1;
+                post(CMD_STAGE_OUT, 0, 0, 0, 0, 0);
+            }
+        }
+        return;
+    }
+    if (in->pushed & BTN_B) { go(S_PLAY); return; }
+    if (in->pushed & BTN_UP) U.slot_sel = (U.slot_sel + 3) % 4;
+    if (in->pushed & BTN_DOWN) U.slot_sel = (U.slot_sel + 1) % 4;
+    if (in->pushed & BTN_A) {
+        if (U.slot[U.slot_sel].used) { U.slot_menu = 1; U.slot_choice = 0; }
+        else { U.pending_save = U.slot_sel + 1; post(CMD_STAGE_OUT, 0, 0, 0, 0, 0); }
+    }
+}
+
+static void slots_draw(void)
+{
+    title_bar("SLOTS", "4 SLOTS", "B BACK");
+    for (int i = 0; i < 4; i++) {
+        int y = 24 + i * 50;
+        slot_meta_t *s = &U.slot[i];
+        if (i == U.slot_sel) gfx_frame(10, y, 380, 44, C_LIGHT);
+        char n[8]; snprintf(n, sizeof n, "%d", i + 1);
+        gfx_text(22, y + 15, F_MAIN, 2, C_LIGHT, n);
+        /* thumbnail of the ring layout */
+        for (int r = 0; r < ORR_RINGS; r++) {
+            int cx = 58 + (r % 2) * 18, cy = y + 13 + (r / 2) * 18;
+            if ((s->rings >> r) & 1) gfx_circle(cx, cy, 7, 2, 0, 0, C_LIGHT);
+            else gfx_circle(cx, cy, 7, 1, 1, 3, C_LIGHT);
+        }
+        if (s->used) {
+            char k[32]; snprintf(k, sizeof k, "%s %s", harm_key_names[s->key], harm_scale_short[s->scale % SC_COUNT]);
+            gfx_text(100, y + 12, F_MAIN, 1, C_LIGHT, k);
+            char d[16]; date_str(s->date, d);
+            gfx_text(100, y + 26, F_SMALL, 1, C_LIGHT, d);
+        } else {
+            gfx_text(100, y + 18, F_MAIN, 1, C_LIGHT, "EMPTY  A SAVES HERE");
+        }
+    }
+    if (U.slot_menu) {
+        static const char *opts[3] = { "LOAD", "OVERWRITE", "CANCEL" };
+        gfx_fill(90, 96, 220, 48, C_DARK);
+        gfx_frame(90, 96, 220, 48, C_LIGHT);
+        gfx_text_c(200, 104, F_MAIN, 1, C_LIGHT, "SLOT");
+        for (int k = 0; k < 3; k++) {
+            int x = 100 + k * 70;
+            if (k == U.slot_choice) gfx_fill(x - 4, 120, 68, 15, C_LIGHT);
+            gfx_text_c(x + 30, 124, F_MAIN, 1, k == U.slot_choice ? C_DARK : C_LIGHT, opts[k]);
+        }
+    }
+    if (U.pending_save) gfx_text_c(200, 226, F_MAIN, 1, C_LIGHT, "SAVING...");
+}
+
+/* ---- SETTINGS / ABOUT ------------------------------------------------------------------ */
+#define NSET 8
+static void set_change(int row, int d)
+{
+    settings_t *s = &U.set;
+    switch (row) {
+    case 0: s->bpm = (uint8_t)orr_clampf((float)(s->bpm + d), 60, 90); break;
+    case 1: s->momlen_10 = (uint8_t)orr_clampf((float)(s->momlen_10 + d), 12, 24); break;
+    case 2: s->glide_10 = (uint8_t)orr_clampf((float)(s->glide_10 + d), 0, 20); break;
+    case 3: s->mix_10 = (uint8_t)orr_clampf((float)(s->mix_10 + d), 0, 10); break;
+    case 4: s->tilt = !s->tilt; break;
+    case 5: s->mic = !s->mic; break;
+    case 6: s->speaker = (uint8_t)((s->speaker + 3 + d) % 3); break;
+    default: return;
+    }
+    settings_apply();
+    settings_save();
+}
+
+static void settings_input(const ui_input_t *in)
+{
+    post(CMD_INPUT, 0, U.octave, 0, 0, 0);
+    if (in->pushed & BTN_B) { go(S_PLAY); return; }
+    if (in->pushed & BTN_UP) U.set_sel = (U.set_sel + NSET - 1) % NSET;
+    if (in->pushed & BTN_DOWN) U.set_sel = (U.set_sel + 1) % NSET;
+    if (in->pushed & BTN_LEFT) set_change(U.set_sel, -1);
+    if (in->pushed & BTN_RIGHT) set_change(U.set_sel, 1);
+    if (in->pushed & BTN_A) { if (U.set_sel == 7) go(S_ABOUT); else set_change(U.set_sel, 1); }
+    U.crank_menu += in->crank;
+    while (U.crank_menu >= 30.0f) { U.crank_menu -= 30.0f; if (U.set_sel < 4) set_change(U.set_sel, 1); }
+    while (U.crank_menu <= -30.0f) { U.crank_menu += 30.0f; if (U.set_sel < 4) set_change(U.set_sel, -1); }
+}
+
+static void settings_draw(void)
+{
+    static const char *names[NSET] = { "TEMPO", "MOMENTUM", "GLIDE", "OSC MIX", "TILT", "MIC", "SPEAKER", "ABOUT" };
+    static const char *spk[3] = { "AUTO", "ON", "OFF" };
+    title_bar("SETTINGS", NULL, "B BACK");
+    for (int i = 0; i < NSET; i++) {
+        int y = 24 + i * 26;
+        char v[24] = "";
+        switch (i) {
+        case 0: snprintf(v, sizeof v, "%d BPM", U.set.bpm); break;
+        case 1: snprintf(v, sizeof v, "%d S", U.set.momlen_10 * 10); break;
+        case 2: snprintf(v, sizeof v, "%d MS", U.set.glide_10 * 10); break;
+        case 3: snprintf(v, sizeof v, "SAW %d%%", U.set.mix_10 * 10); break;
+        case 4: snprintf(v, sizeof v, "%s", U.set.tilt ? "ON" : "OFF"); break;
+        case 5: snprintf(v, sizeof v, "%s", U.set.mic ? "ON" : "OFF"); break;
+        case 6: snprintf(v, sizeof v, "%s", spk[U.set.speaker % 3]); break;
+        case 7: snprintf(v, sizeof v, "A"); break;
+        }
+        int sel = i == U.set_sel;
+        if (sel) gfx_fill(10, y, 380, 22, C_LIGHT);
+        int c = sel ? C_DARK : C_LIGHT;
+        gfx_text(22, y + 7, F_MAIN, 1, c, names[i]);
+        gfx_text_r(378, y + 7, F_MAIN, 1, c, v);
+    }
+}
+
+static void about_draw(void)
+{
+    title_bar("ABOUT", NULL, "B BACK");
+    gfx_text_c(200, 26, F_MAIN, 3, C_LIGHT, ORR_NAME);
+    char v[48]; snprintf(v, sizeof v, "VERSION %s  BUILT %s", ORR_VERSION, __DATE__);
+    gfx_text_c(200, 54, F_SMALL, 1, C_LIGHT, v);
+    gfx_text_c(200, 66, F_MAIN, 1, C_LIGHT, "A SYNTH CENTRIC RELEASE");
+    static const char *bio[] = {
+        "SYNTH CENTRIC IS THE MUSIC AND SOFTWARE PRACTICE OF DAN",
+        "SCHWEBEL, A BEAT MAKER, PRODUCER, WRITER AND EDUCATOR FROM",
+        "SYDNEY, AUSTRALIA. IT MAKES GENERATIVE MUSIC AS SOFTWARE FOR",
+        "RETRO HANDHELDS, INCLUDING THE ETCH SERIES. ORRERY IS ITS",
+        "AMBIENT COUNTERPART: MUSIC YOU KEEP ALIVE BY TURNING IT.",
+        "",
+        "CONCEPT, SOUND AND DESIGN: SYNTH CENTRIC.",
+        "BUILT WITH CLAUDE CODE.",
+        "WITH ADMIRATION FOR TOSHIO IWAI'S ELECTROPLANKTON.",
+        "",
+        "CODE MIT. NAME, SCENES, SOUNDS, ART AND FONTS RESERVED",
+        "BY SYNTH CENTRIC. CORROSION FROM ETCH (MIT)."
+    };
+    for (int i = 0; i < (int)(sizeof bio / sizeof bio[0]); i++)
+        gfx_text_c(200, 86 + i * 11, F_SMALL, 1, C_LIGHT, bio[i]);
+}
+
+/* ---- boot, title, first run ------------------------------------------------------------ */
+static void boot_draw(void)
+{
+    gfx_text_c(200, 112, F_MAIN, 3, C_LIGHT, "SYNTH CENTRIC");
+}
+
+static void title_draw(void)
+{
+    U.spin += 0.03f + orr_clampf((float)U.sframes / 90.0f, 0, 1) * 0.05f;
+    float lvl = orr_clampf((float)U.sframes / 60.0f, 0, 1) * 0.8f;
+    gfx_halo(200, 96, 39, (int)(lvl * 14), lvl);
+    gfx_disc(200, 96, 38, C_DARK);
+    gfx_circle(200, 96, 36, 2, 0, 0, C_LIGHT);
+    gfx_thick_line(200 + (int)(sinf(U.spin) * 35), 96 - (int)(cosf(U.spin) * 35),
+                   200 + (int)(sinf(U.spin) * 42), 96 - (int)(cosf(U.spin) * 42), 2, C_LIGHT);
+    gfx_arc(200, 96, 36, 5, U.spin, U.spin + 0.9f, C_LIGHT);
+    gfx_text_c(200, 150, F_MAIN, 3, C_LIGHT, ORR_NAME);
+    gfx_text_c(200, 176, F_MAIN, 1, C_LIGHT, "MUSIC YOU KEEP ALIVE BY TURNING IT");
+    if (U.resume_ok) gfx_text_c(200, 206, F_MAIN, 1, C_LIGHT, "RESUME LAST PIECE?   A YES   B NEW");
+    else if ((U.frame / 20) % 2) gfx_text_c(200, 206, F_MAIN, 1, C_LIGHT, "PRESS A");
+    gfx_text_c(200, 226, F_SMALL, 1, C_LIGHT, "A SYNTH CENTRIC RELEASE");
+}
+
+static void intro_draw(void)
+{
+    static const char *t[3][2] = {
+        { "CRANK TO PLAY", "HOLD A, B OR BOTH FOR HIGHER NOTES" },
+        { "HOLD DOWN TO RECORD", "A PHRASE BECOMES A SPINNING RING" },
+        { "DOCK THE CRANK", "AND IT PLAYS BY ITSELF" }
+    };
+    gfx_text_c(200, 96, F_MAIN, 2, C_LIGHT, t[U.intro_card][0]);
+    gfx_text_c(200, 120, F_MAIN, 1, C_LIGHT, t[U.intro_card][1]);
+    char n[24]; snprintf(n, sizeof n, "%d / 3   A", U.intro_card + 1);
+    gfx_text_c(200, 210, F_SMALL, 1, C_LIGHT, n);
+}
+
+static void start_playing(void)
+{
+    if (!U.set.firstrun_done) { U.intro_card = 0; go(S_INTRO); }
+    else go(S_PLAY);
+}
+
+/* ---- the frame -------------------------------------------------------------------------- */
+void ui_init(const ui_platform_t *p, uint8_t *fbp, uint32_t seed)
+{
+    memset(&U, 0, sizeof U);
+    U.P = p;
+    U.M = music_get();
+    music_init(U.M, seed);
+    gfx_target(fbp);
+    settings_load();
+    settings_apply();
+    U.resume_ok = U.P->file_read("last.orr", filebuf, 16) > 10;
+    U.menu_key = -1; U.menu_scale = -1; U.menu_view = 0;
+    go(S_BOOT);
+}
+
+int ui_skip_boot(void) { if (U.screen == S_BOOT) go(S_TITLE); return 1; }
+
+void ui_menu(int item, int value)
+{
+    if (item == 0) { post(CMD_KEY, value, 0, 0, 0, 0); U.menu_key = value; }
+    else if (item == 1) { post(CMD_SCALE, value, 0, 0, 0, 0); U.menu_scale = value; }
+    else if (item == 2) {
+        U.menu_view = value;
+        if (U.screen < S_PLAY) return;
+        static const int map[VIEW_COUNT] = { S_PLAY, S_TANK, S_ALBUM, S_SLOTS, S_SETTINGS };
+        if (value >= 0 && value < VIEW_COUNT) {
+            if (map[value] == S_SLOTS) slot_meta_load();
+            go(map[value]);
+        }
+    }
+}
+
+int ui_menu_sync(int *key, int *scale, int *view)
+{
+    const view_t *v = music_view(U.M);
+    int vv = U.screen == S_TANK ? VIEW_TANK : U.screen == S_ALBUM ? VIEW_ALBUM :
+             U.screen == S_SLOTS ? VIEW_SLOTS : (U.screen == S_SETTINGS || U.screen == S_ABOUT) ? VIEW_SETTINGS : VIEW_PLAY;
+    int ch = v->key != U.menu_key || v->scale != U.menu_scale || vv != U.menu_view;
+    U.menu_key = v->key; U.menu_scale = v->scale; U.menu_view = vv;
+    *key = v->key; *scale = v->scale; *view = vv;
+    return ch;
+}
+
+void ui_pause(void)
+{
+    if (U.screen < S_PLAY || U.pending_save) return;
+    /* immediately: on exit there may be no next frame.  The audio callback may
+     * touch a ring meanwhile; at worst one frame of a gesture is torn. */
+    music_snapshot_now(U.M);
+    music_stage(U.M)->octave = (int8_t)U.octave;
+    piece_write_stage("last.orr");
+}
+
+void ui_frame(const ui_input_t *in)
+{
+    U.frame++;
+    U.sframes++;
+    const view_t *v = music_view(U.M);
+
+    if (in->pushed || fabsf(in->crank) > 2.0f) post(CMD_TOUCH, 0, 0, 0, 0, 0);
+    if (U.frame % 30 == 0) post(CMD_SPEAKER, speaker_active(), 0, 0, 0, 0);
+    post(CMD_ALBUM, in->docked, 0, 0, 0, 0);
+
+    /* the accelerometer runs only when tilt is on, or for MOTH */
+    int want_accel = U.set.tilt || (v->scene >= 0 && orr_scenes[v->scene].tilt);
+    if (want_accel != U.accel_on && U.P->accel) { U.P->accel(want_accel); U.accel_on = want_accel; }
+    if (U.accel_on) post(CMD_TILT, 0, 0, 0, in->ax, in->ay);
+
+    /* microphone sampling into the focused ring */
+    if (U.mic_ring && U.P->mic_done && U.P->mic_done()) {
+        U.P->mic(0);
+        post(CMD_SAMPLE, U.mic_ring - 1, 0, 0, 0, 0);
+        toast("SAMPLED");
+        U.mic_ring = 0;
+    }
+
+    note_ev_t e;
+    while (music_event(U.M, &e)) if (U.screen == S_PLAY) part_spawn(&e);
+    part_step(U.accel_on ? in->ax : 0.0f);
+
+    gfx_clear(C_DARK);
+    switch (U.screen) {
+    case S_BOOT:
+        boot_draw();
+        post(CMD_INPUT, 0, 0, 0, 0, 0);
+        if (U.sframes > 45 || in->pushed) go(S_TITLE);
+        break;
+    case S_TITLE:
+        title_draw();
+        post(CMD_INPUT, 0, 0, 0, 0, 0);
+        if (U.resume_ok) {
+            if (in->pushed & BTN_A) { piece_load_file("last.orr"); start_playing(); }
+            else if (in->pushed & BTN_B) start_playing();
+        } else if (in->pushed & BTN_A) start_playing();
+        break;
+    case S_INTRO:
+        intro_draw();
+        post(CMD_INPUT, 0, 0, 0, 0, 0);
+        if (in->pushed & (BTN_A | BTN_B)) {
+            if (++U.intro_card >= 3) { U.set.firstrun_done = 1; settings_save(); go(S_PLAY); }
+        }
+        break;
+    case S_PLAY:
+        play_input(in);
+        if (U.screen == S_PLAY) play_draw(in);
+        break;
+    case S_TANK: tank_input(in); if (U.screen == S_TANK) tank_draw(); break;
+    case S_ALBUM: album_input(in); if (U.screen == S_ALBUM) album_draw(in); break;
+    case S_SLOTS: slots_input(in); if (U.screen == S_SLOTS) slots_draw(); break;
+    case S_SETTINGS: settings_input(in); if (U.screen == S_SETTINGS) settings_draw(); break;
+    case S_ABOUT:
+        post(CMD_INPUT, 0, U.octave, 0, 0, 0);
+        about_draw();
+        if (in->pushed & (BTN_A | BTN_B)) go(S_SETTINGS);
+        break;
+    }
+    draw_toast();
+}

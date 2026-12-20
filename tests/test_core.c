@@ -1,0 +1,260 @@
+/*
+ * ORRERY -- a Synth Centric release
+ * Host tests: make test
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#include "music.h"
+#include "harmony.h"
+#include "save.h"
+#include "dsp.h"
+
+static int fails, checks;
+#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static int16_t L[ORR_FRAME_SAMPLES], R[ORR_FRAME_SAMPLES];
+static void post(music_t *m, int cmd, int a, int b, int c, float f)
+{
+    cmd_t k = { (uint8_t)cmd, (int16_t)a, (int16_t)b, (int16_t)c, f, 0 };
+    music_post(m, &k);
+}
+static void frame(music_t *m) { music_render(m, L, R, ORR_FRAME_SAMPLES); }
+static void crank_frame(music_t *m, int layer, float deg)
+{
+    post(m, CMD_INPUT, layer, 0, 1, deg);
+    frame(m);
+}
+
+static void test_degree_grid(void)
+{
+    /* every button x direction lands on eight different in-scale notes, rising */
+    for (int sc = 0; sc < SC_COUNT; sc++)
+        for (int key = 0; key < 12; key++) {
+            int prev = -1;
+            for (int d = 0; d < 8; d++) {
+                int m = harm_degree_midi(key, sc, d, 0, 48);
+                CHECK(harm_in_scale(key, sc, m), "degree %d not in scale %d key %d", d, sc, key);
+                CHECK(m > prev, "degrees must rise: scale %d key %d degree %d", sc, key, d);
+                prev = m;
+            }
+            CHECK(harm_degree_midi(key, sc, 0, 1, 48) - harm_degree_midi(key, sc, 0, 0, 48) == 12, "octave step");
+        }
+}
+
+static void test_snap_step(void)
+{
+    for (int sc = 0; sc < SC_COUNT; sc++)
+        for (int m = 30; m < 100; m++) {
+            int s = harm_snap(5, sc, m);
+            CHECK(harm_in_scale(5, sc, s) && abs(s - m) <= 6, "snap %d", m);
+            int u = harm_step(5, sc, m, 1), d = harm_step(5, sc, m, -1);
+            CHECK(u > s && d < s && harm_in_scale(5, sc, u) && harm_in_scale(5, sc, d), "step");
+        }
+}
+
+/* the live voice: a turn makes sound, stopping spins down instead of cutting */
+static void test_live_voice(void)
+{
+    music_t *m = music_get();
+    music_init(m, 7);
+    post(m, CMD_GEN_ON, GEN_MOTE, 0, 0, 0); post(m, CMD_GEN_ON, GEN_CHIME, 0, 0, 0); post(m, CMD_GEN_ON, GEN_ECHO, 0, 0, 0);
+    for (int i = 0; i < 5; i++) crank_frame(m, 0, 0);
+    CHECK(music_view(m)->live_level == 0, "silent before the crank");
+    crank_frame(m, 0, 1.0f);
+    CHECK(music_view(m)->live_level == 0, "dead zone: 1 degree a frame stays silent");
+    for (int i = 0; i < 20; i++) crank_frame(m, 0, 20.0f);
+    float on = music_view(m)->live_level;
+    CHECK(on > 0.2f, "cranking sounds (%f)", on);
+    int frames = 0;
+    while (music_view(m)->live_level > 0.0f && frames < 400) { crank_frame(m, 0, 0); frames++; }
+    CHECK(frames > 30 && frames < 160, "momentum release 1.5-4 s, got %d frames", frames);
+}
+
+/* rocking: quick reversals alternate the layer's two notes without new voices */
+static void test_rock(void)
+{
+    music_t *m = music_get();
+    music_init(m, 9);
+    post(m, CMD_GEN_ON, GEN_MOTE, 0, 0, 0); post(m, CMD_GEN_ON, GEN_CHIME, 0, 0, 0); post(m, CMD_GEN_ON, GEN_ECHO, 0, 0, 0);
+    for (int i = 0; i < 10; i++) crank_frame(m, 1, 15.0f);
+    int v0 = music_view(m)->active_voices;
+    for (int i = 0; i < 30; i++) crank_frame(m, 1, (i / 2) % 2 ? -15.0f : 15.0f);
+    int v1 = music_view(m)->active_voices;
+    CHECK(v1 <= v0 + 1, "a rock re-pitches one voice (%d -> %d)", v0, v1);
+}
+
+static int record_ring(music_t *m, int frames, int layer)
+{
+    post(m, CMD_REC, 0, 0, 0, 0); frame(m);
+    for (int i = 0; i < frames; i++) crank_frame(m, layer, 14.0f);
+    post(m, CMD_REC, 0, 0, 0, 0); frame(m);
+    int n = 0;
+    for (int i = 0; i < ORR_RINGS; i++) n += music_view(m)->ring[i].used;
+    return n;
+}
+
+static void test_record_snap(void)
+{
+    music_t *m = music_get();
+    music_init(m, 11);
+    /* 72 BPM: 100 frames a bar.  130 frames snaps to 1 bar; 380 to 4 bars */
+    CHECK(record_ring(m, 130, 0) == 1, "first ring");
+    CHECK(music_view(m)->ring[0].bars == 1, "130 frames -> 1 bar (got %d)", music_view(m)->ring[0].bars);
+    record_ring(m, 380, 1);
+    CHECK(music_view(m)->ring[1].bars == 4, "380 frames -> 4 bars (got %d)", music_view(m)->ring[1].bars);
+    int before = 0; for (int i = 0; i < ORR_RINGS; i++) before += music_view(m)->ring[i].used;
+    record_ring(m, 8, 0);   /* under half a second: dropped */
+    int after = 0; for (int i = 0; i < ORR_RINGS; i++) after += music_view(m)->ring[i].used;
+    CHECK(after == before, "short recordings are discarded");
+    record_ring(m, 120, 2); record_ring(m, 120, 3);
+    CHECK(record_ring(m, 120, 0) == 4, "a fifth ring replaces one: still four");
+}
+
+static void test_momentum(void)
+{
+    music_t *m = music_get();
+    music_init(m, 13);
+    post(m, CMD_MOMLEN, 120, 0, 0, 0);
+    record_ring(m, 100, 0);
+    for (int i = 0; i < 30 * 60; i++) { post(m, CMD_INPUT, 0, 0, 0, 0); frame(m); }
+    float mo = music_view(m)->ring[0].momentum;
+    CHECK(fabsf(mo - 0.5f) < 0.03f, "momentum after 60 s of 120 s is ~0.5 (%f)", mo);
+    post(m, CMD_PUSH, 0, 0, 0, 100.0f); frame(m);
+    CHECK(fabsf(music_view(m)->ring[0].momentum - (mo + 0.2f)) < 0.03f, "100 degrees of pushing adds 0.2");
+    post(m, CMD_PUSH, 0, 0, 0, -50.0f); frame(m);
+    CHECK(music_view(m)->ring[0].momentum < mo + 0.2f - 0.08f, "braking removes momentum");
+    for (int i = 0; i < 30 * 150; i++) { post(m, CMD_INPUT, 0, 0, 0, 0); frame(m); }
+    CHECK(!music_view(m)->ring[0].used, "a ring left alone stops and empties its slot");
+}
+
+/* generators only ever play in key: tap the DSP to read every note's pitch */
+static void test_generators_in_key(void)
+{
+    music_t *m = music_get();
+    for (int sc = 0; sc < SC_COUNT; sc++) {
+        music_init(m, 100 + (uint32_t)sc);
+        post(m, CMD_KEY, 3, 0, 0, 0); post(m, CMD_SCALE, sc, 0, 0, 0);
+        for (int g = 0; g < ORR_GENS; g++) { post(m, CMD_GEN_ON, g, 1, 0, 0); post(m, CMD_GEN_DENS, g, 10, 0, 0); }
+        record_ring(m, 120, 0); record_ring(m, 140, 2);
+        /* a phrase for ECHO, then quiet */
+        for (int i = 0; i < 40; i++) crank_frame(m, i / 10 % 4, (i / 3) % 2 ? -14.0f : 14.0f);
+        int notes = 0, bad = 0;
+        dsp_t *d = (dsp_t *)m;          /* the DSP is the engine's first member */
+        float seen[ORR_VOICES] = { 0 };
+        for (int f = 0; f < 30 * 120; f++) {
+            post(m, CMD_INPUT, 0, 0, 0, 0); frame(m);
+            for (int i = 0; i < ORR_VOICES; i++) {
+                voice_t *v = &d->v[i];
+                if (v->type == VT_FREE || !v->is_gen) { seen[i] = 0; continue; }
+                if (v->freq_target == seen[i]) continue;
+                seen[i] = v->freq_target;
+                float midi = 69.0f + 12.0f * log2f(v->freq_target / 440.0f);
+                int mi = (int)lrintf(midi);
+                notes++;
+                if (fabsf(midi - (float)mi) > 0.05f || !harm_in_scale(3, sc, mi)) bad++;
+            }
+            CHECK(dsp_active_gen(d) <= ORR_GEN_VOICES, "generator voice budget");
+            CHECK(dsp_active(d) <= ORR_VOICES, "voice pool");
+        }
+        CHECK(notes > 40, "scale %d: generators played (%d notes)", sc, notes);
+        CHECK(bad == 0, "scale %d: %d of %d generator notes out of key", sc, bad, notes);
+    }
+}
+
+static void test_save_roundtrip(void)
+{
+    static piece_t a, b;
+    static uint8_t buf[SAVE_MAX_BYTES], buf2[SAVE_MAX_BYTES];
+    music_t *m = music_get();
+    music_init(m, 21);
+    record_ring(m, 150, 1); record_ring(m, 300, 2);
+    post(m, CMD_STAGE_OUT, 0, 0, 0, 0); frame(m);
+    CHECK(music_stage_ready(m), "stage ready");
+    a = *music_stage(m);
+    a.ring[1].has_sample = 1;
+    for (int i = 0; i < ORR_SAMPLE_LEN; i++) a.ring[1].sample[i] = (int16_t)(i * 7);
+    int n = save_write(&a, 12345, buf, sizeof buf);
+    CHECK(n > 0, "save writes");
+    uint32_t date = 0;
+    CHECK(save_read(&b, &date, buf, n), "save reads back");
+    CHECK(date == 12345, "date");
+    int n2 = save_write(&b, 12345, buf2, sizeof buf2);
+    CHECK(n2 == n && memcmp(buf, buf2, (size_t)n) == 0, "byte-for-byte round trip");
+    buf[n / 2] ^= 0x40;
+    CHECK(!save_read(&b, &date, buf, n), "a corrupted save is refused");
+    CHECK(!save_read(&b, &date, buf, 10), "a truncated save is refused");
+    /* loading restores the rings */
+    buf[n / 2] ^= 0x40;
+    save_read(music_stage(m), &date, buf, n);
+    post(m, CMD_CLEAR, 0, 0, 0, 0); frame(m);
+    post(m, CMD_STAGE_IN, 0, 0, 0, 0); frame(m);
+    int used = 0; for (int i = 0; i < ORR_RINGS; i++) used += music_view(m)->ring[i].used;
+    CHECK(used == 2, "load restores two rings (%d)", used);
+    CHECK(music_view(m)->ring[1].has_sample, "the mic sample came back");
+}
+
+static void test_scenes(void)
+{
+    static piece_t p;
+    for (int s = 0; s < ORR_SCENES; s++) {
+        const scene_t *sc = &orr_scenes[s];
+        scene_to_piece(sc, &p);
+        for (int r = 0; r < sc->nrings; r++) {
+            CHECK(p.ring[r].nframes > 0 && p.ring[r].nframes <= ORR_MAX_RING_FRAMES, "scene %d ring %d length", s, r);
+            int loud = 0;
+            for (int f = 0; f < p.ring[r].nframes; f++) loud += p.ring[r].f[f].energy > 20;
+            CHECK(loud > 10, "scene %d ring %d sounds", s, r);
+        }
+        CHECK(sc->keys[sc->nkeys - 1].sec >= 360 && sc->keys[sc->nkeys - 1].sec <= 600, "scene %d arc 6-10 min", s);
+    }
+    /* LAST LIGHT, docked: it plays and ends in silence by itself */
+    music_t *m = music_get();
+    music_init(m, 31);
+    post(m, CMD_SCENE, 7, 0, 0, 0);
+    post(m, CMD_ALBUM, 1, 0, 0, 0);
+    float loud = 0; int ended_at = -1;
+    for (int f = 0; f < 30 * 60 * 16; f++) {
+        post(m, CMD_INPUT, 0, 0, 0, 0); frame(m);
+        if (f > 30 * 30 && f < 30 * 40) for (int i = 0; i < ORR_FRAME_SAMPLES; i++) loud += fabsf((float)L[i]);
+        if (music_view(m)->ended) { ended_at = f / 30; break; }
+    }
+    CHECK(loud > 1e6f, "the scene is audible");
+    CHECK(ended_at > 400, "LAST LIGHT ends in silence on its own (at %d s)", ended_at);
+}
+
+static void test_echo_answers(void)
+{
+    music_t *m = music_get();
+    music_init(m, 41);
+    post(m, CMD_GEN_ON, GEN_MOTE, 0, 0, 0); post(m, CMD_GEN_ON, GEN_CHIME, 0, 0, 0);
+    post(m, CMD_GEN_DENS, GEN_ECHO, 10, 0, 0);
+    int answers = 0;
+    for (int trial = 0; trial < 6; trial++) {
+        for (int i = 0; i < 45; i++) crank_frame(m, (i / 15) % 4, 14.0f);
+        int got = 0;
+        dsp_t *d = (dsp_t *)m;
+        for (int f = 0; f < 30 * 8; f++) {
+            crank_frame(m, 0, 0);
+            for (int i = 0; i < ORR_VOICES; i++) if (d->v[i].type == VT_ECHO) got = 1;
+        }
+        answers += got;
+    }
+    CHECK(answers >= 3, "ECHO answers most phrases at full density (%d of 6)", answers);
+}
+
+int main(void)
+{
+    test_degree_grid();
+    test_snap_step();
+    test_live_voice();
+    test_rock();
+    test_record_snap();
+    test_momentum();
+    test_generators_in_key();
+    test_save_roundtrip();
+    test_scenes();
+    test_echo_answers();
+    printf("%d checks, %d failures\n", checks, fails);
+    return fails ? 1 : 0;
+}

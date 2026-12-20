@@ -1,0 +1,65 @@
+# ORRERY — architecture
+
+## Layout
+
+```
+src/
+  orr.h          constants, xorshift32 (the only randomness; never shown or saved)
+  harmony.c/h    keys, scales, degree → MIDI, snapping, the ring chord
+  dsp.c/h        the voice pool (12 voices, 4 for generators), voice types,
+                 reverb, tape delay, speaker profile, limiter
+  music.c/h      the engine: live voice, rings, generators, scenes, endings,
+                 the command queue, the screen snapshot, note events
+  scenes.c       the album (docs/SCENES.md)
+  save.c/h       the slot format
+  gfx.c/h        1-bit renderer into the Playdate frame layout
+  font.c         Synth Centric's pixel fonts (from the ETCH series)
+  ui.c/h         screens, input, settings, slots, particles
+platform/
+  main.c         the only file that touches the Playdate SDK
+  syscalls.c     newlib stubs for the device (from ETCH CRANK)
+host/sim.c       drives ui.c + music.c on a desktop: screens, audio, soak
+tests/           host tests
+corrosion/       CORROSION from ETCH, unmodified (SHA256SUMS checked by make)
+```
+
+## Two contexts
+
+The audio callback runs `music_render()`. Everything musical happens there: commands are drained, a **control frame** runs every 1470 samples (30 a second) and a **sixteenth-note clock** drives the generators sample-accurately. Nothing in the audio path allocates, draws or touches files; every buffer is static.
+
+The update loop runs `ui_frame()` at 30 fps. It reads buttons, crank and accelerometer, posts **commands** to a lock-free single-producer queue, reads a **view snapshot** written at each control frame, and drains a **note-event** queue to spawn particles. Torn reads of the snapshot are harmless (it's only drawn).
+
+Save and load go through a **stage**: `CMD_STAGE_OUT` copies the piece into it on the audio side and raises a flag; the update loop then serialises it. Loading fills the stage and posts `CMD_STAGE_IN`. Pause and exit stage the piece directly from the update loop, because there may be no next frame.
+
+## The live voice (control frame)
+
+Crank degrees accumulate between frames. Speed is smoothed (one-pole, about 80 ms). Above the 2° dead zone, energy approaches `(speed − 2) / 38` with a fast attack; below it, energy decays with a time constant set by the peak of the gesture (1.5–4 s). Energy maps to level (−30 → 0 dB, with a soft floor to silence) and cutoff (300 Hz → 6 kHz). Degree = button layer × 2 + direction. A reversal within 4 frames of the last is a rock and re-pitches the same voice; anything else crossfades to a new voice over about 20 ms.
+
+## Rings
+
+A recording stores the live voice's own control frames (degree, octave, energy, legato flag): the gesture, not audio. Playback re-synthesises it, so key and scale changes re-map it. Each ring drives its own expressive channel, scaled by momentum: level (−36 dB at 0.05 → 0 dB at 1.0), cutoff (×0.25–1.0) and a slow pitch wander up to ±8 cents that grows as momentum falls. Momentum falls linearly over the MOMENTUM setting; at zero the ring fades over 2 s and its slot empties.
+
+The **ring chord** is a per-pitch-class weight, decayed with a one-bar time constant and refreshed from every sounding ring each frame. Its four strongest in-scale pitch classes are published each beat.
+
+## Generators
+
+Effective density = density × (0.3 + 0.7 × average ring momentum) × the end fade.
+
+* **MOTE:** first-order Markov steps (seconds and thirds favoured) pulled toward chord tones; register follows tilt X. Up to 6 notes a bar. Sine bell.
+* **ORBIT:** arpeggio of the chord's tones over two octaves; eighths, quarters or halves by ring momentum; up, down or random, changing every 16–32 bars. Pluck.
+* **DRIFT:** `corr_generate` with the sparse or minimal grammar at half tempo, reseeded internally each piece (never shown), mutated with `corr_mutate(EVO_DRIFT)` every 8 bars, snapped into the current scale. Resonant saw with slides.
+* **ECHO:** listens for phrases (onsets, then 1.5 s of quiet), answers once within 1–3 s with the same rhythm and contour, 1–3 notes swapped for chord tones and sometimes moved by a third. In CALL it also answers ring 1.
+* **CHIME:** euclidean k-of-n (3–7 of 8–16), rotating every 8 bars, upper-octave chord tones. Two-operator FM bell.
+
+## Sound
+
+Voices: two polyBLEP oscillators (saw/square mix, ±6 cents) into a zero-delay-feedback state-variable low-pass, or sine/FM/sample oscillators. A shared ping-pong tape delay (dotted eighth, 35% feedback, 0.3 Hz wobble) feeds a Freeverb-style reverb (four combs, two all-passes, about a 10 s tail, darkened). Then a DC blocker, the speaker profile (a cut below about 120 Hz), and a soft limiter.
+
+## Measured on the host
+
+* `make test`: 45,000+ checks, including every generator note in key across all six scales, the voice budgets, momentum maths, loop snapping, save round trips and LAST LIGHT ending in silence on its own.
+* `make soak`: 60 minutes with all generators at full density and four rings being pushed. Never more than 10 of 12 voices, no NaN, peak −1.8 dBFS, about 138× real time on the build machine.
+
+## To measure on hardware
+
+Device CPU load is the open question: the engine is float DSP at 44.1 kHz on a 168 MHz Cortex-M7. If it's tight, the cheapest savings are, in order: render the reverb at half rate, drop to three comb filters, and cap generator voices at three.
