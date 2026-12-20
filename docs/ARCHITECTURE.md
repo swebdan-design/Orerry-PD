@@ -59,6 +59,16 @@ Voices: two polyBLEP oscillators (saw/square mix, ±6 cents) into a zero-delay-f
 
 Playdate SDK **3.1.2** (Linux), `arm-none-eabi-gcc` 13.2.1. Built with `make`: `platform/main.c` compiled against the real `pd_api.h` with no changes, and both the device and Simulator builds have no warnings. Device `.elf` sizes: text 81,204 B, data 688 B, bss 1,339,828 B (~1.28 MB, as expected; not yet booted).
 
+## Run in the real Simulator (SDK 3.1.2, Linux)
+
+`tools/sim_walk.py` drives the Simulator headless (Xvfb, xdotool, a PulseAudio null sink) through the whole walkthrough: boot card, title, first-run cards, PLAY, cranking in all four button layers, spin-down, rocking, recording two rings, push and brake, overdub, TANK, ALBUM (UNDERTOW loaded, crank docked), SLOTS save and load, SETTINGS, About, quit, relaunch and resume. Everything worked first time with no code changes and no crashes.
+
+* **Screens:** settings, About, TANK, slots and album match the host renders pixel for pixel; the only differing pixels are state (the SAVED notice, the build date, the selected row, moving rings).
+* **Drawing straight into the frame** works: the Simulator shows `getFrame()` and nothing clears it.
+* **Autosave:** quitting the Simulator (Ctrl+Q, `kEventTerminate`) writes `Data/com.synthcentric.orrery/last.orr`; the relaunch offers RESUME LAST PIECE? and A brings back the key, scale and rings.
+* **Audio:** no gaps while playing. The sound goes quiet only while the system menu is open (the game is paused) and while the Simulator quits. That is the Simulator's behaviour, not ORRERY's; confirm on the device (phase 6).
+* **Driver notes (decided):** the Simulator opens a "test on a Playdate" notice and a mailing-list prompt on launch; the driver closes both with Escape. The system menu opens with Escape and starts on *volume*, so *view* is one row up. Its value follows the current screen, so the driver counts steps from there.
+
 ## Measured on the host
 
 * `make test`: 45,000+ checks, including every generator note in key across all six scales, the voice budgets, momentum maths, loop snapping, save round trips and LAST LIGHT ending in silence on its own.
