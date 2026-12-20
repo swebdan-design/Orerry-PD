@@ -28,6 +28,7 @@ def sh(*a): subprocess.run([str(x) for x in a], check=False)
 def click(x, y): sh("xdotool", "mousemove", x, y, "click", "1")
 def focus(): click(1100, 450)
 def shot(name):
+    if "--no-shots" in sys.argv: return
     x, y, w, h = LCD
     sh("import", "-window", "root", "-crop", "%dx%d+%d+%d" % (w, h, x, y), "+repage",
        os.path.join(OUT, name + ".png"))
