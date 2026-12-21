@@ -14,13 +14,18 @@ const uint8_t param_max[NPARAM]     = { 10, 10, 10, 10, 10, 10, 10, 20,
     10, 10, 10, 5, 10, 10, 10, 10,                   /* REV SPACE DLY TIME FB WOB TONE DRIVE */
     4, 4, 4, 4, 4, 4, 4, 4, 4,                       /* register, per generator */
     10, 10, 10, 10, 10, 10, 10, 10, 10,              /* note length */
-    10, 3, 10, 10, 7, 4, 10, 10, 3 };                /* own: WANDER PATTERN ACID WAIT PULSES PATTERN GUSTS SPEED VOICES */
+    10, 3, 10, 10, 7, 4, 10, 10, 3,                  /* own: WANDER PATTERN ACID WAIT PULSES PATTERN GUSTS SPEED VOICES */
+    2, 10, 10, 10, 10, 10 };                         /* FILTER RELEASE EXPRESSION ENVELOPE LFO RATE LFO DEPTH */
 const uint8_t param_default[NPARAM] = { 7, 2, 0, 4, 5, 0, 0, 0,
     7, 7,  7, 7, 7, 7, 7, 7, 7, 7, 7,
     5, 6, 5, 2, 5, 3, 10, 0,
     2, 2, 2, 2, 2, 2, 2, 2, 2,
     5, 5, 5, 5, 5, 5, 5, 5, 5,
-    0, 0, 5, 5, 0, 0, 5, 5, 0 };
+    0, 0, 5, 5, 0, 0, 5, 5, 0,
+    0, 0, 10, 0, 3, 0 };
+const uint8_t synth_rows[SYNTH_ROWS] = {
+    P_WAVE, P_DETUNE, P_SUB, P_ATTACK, P_RELEASE, P_GLIDE, P_VIBRATO,
+    P_FTYPE, P_BRIGHT, P_RES, P_EXPR, P_FENV, P_LFO_RATE, P_LFO_DEPTH };
 
 #define LIVE_ID   4
 #define CMDQ      128
@@ -98,6 +103,8 @@ struct music {
     float rip_x[POND_RIPPLES], rip_y[POND_RIPPLES], rip_r[POND_RIPPLES];
     /* SYNTH */
     float detune_ratio, sub_lvl, res, bright, attack_s, vib, fb_base;
+    float release_s, expr, fenv_amt, lfo_hz, lfo_oct, lfo_ph;
+    int   ftype;
     /* echo */
     echo_note_t ph[16];
     int   ph_n, ph_start, ph_quiet, ph_answered;
@@ -183,7 +190,7 @@ static float energy_gain(float e)
 static void chan_frame(music_t *m, chan_t *c, int id, int deg, int oct, float e, int legato,
                        float gain_mul, float cut_mul, float cents, const int16_t *sample)
 {
-    if (e < 0.002f) { chan_off(c, id, 0.06f); return; }
+    if (e < 0.002f) { chan_off(c, id, m->release_s); return; }
     float midi = (float)harm_degree_midi(m->key, m->scale, deg, oct, BASE_MIDI) + cents * 0.01f;
     float hz = harm_midi_hz(midi);
     int changed = deg != c->deg || oct != c->oct;
@@ -201,7 +208,12 @@ static void chan_frame(music_t *m, chan_t *c, int id, int deg, int oct, float e,
         v->gain_k = 1.0f - expf(-1.0f / (m->attack_s * ORR_SR));
         v->glide = 1.0f;
         v->pan = id == LIVE_ID ? 0.0f : (id & 1 ? 0.35f : -0.35f);
-        v->cut = 300.0f * powf(20.0f, e) * cut_mul * m->bright;
+        v->cut = 300.0f * powf(20.0f, 0.5f + (e - 0.5f) * m->expr) * cut_mul * m->bright;
+        if (m->fenv_amt > 0.0f) {            /* ENVELOPE: the filter opens on each new note */
+            v->fenv = 1.0f;
+            v->fenv_amt = v->cut * 6.0f * m->fenv_amt;
+            v->fenv_dec = expf(-1.0f / (0.18f * ORR_SR));
+        }
         if (sample) {
             v->sample = sample; v->sample_len = ORR_SAMPLE_LEN;
             v->sample_base_hz = 261.63f;
@@ -218,7 +230,16 @@ static void chan_frame(music_t *m, chan_t *c, int id, int deg, int oct, float e,
     v->glide = 1.0f - expf(-1.0f / (gl * ORR_SR));
     v->freq_target = hz;
     v->gain_target = energy_gain(e) * gain_mul * 0.42f;
-    v->cut_target = 300.0f * powf(20.0f, e) * cut_mul * m->bright;
+    /* the sound follows SYNTH live, on notes already sounding too */
+    v->detune = m->detune_ratio;
+    v->mix = m->osc_mix;
+    v->res = m->res;
+    v->sub = sample ? 0.0f : m->sub_lvl;
+    v->ftype = (uint8_t)m->ftype;
+    if (!v->releasing) v->gain_k = 1.0f - expf(-1.0f / (m->attack_s * ORR_SR));
+    float cut = 300.0f * powf(20.0f, 0.5f + (e - 0.5f) * m->expr) * cut_mul * m->bright;   /* EXPRESSION */
+    if (m->lfo_oct > 0.0f) cut *= powf(2.0f, m->lfo_oct * sinf(m->lfo_ph * ORR_TAU));          /* LFO */
+    v->cut_target = cut;
     v->send = 0.35f + 0.45f * e * gain_mul;
     c->deg = deg; c->oct = oct; c->energy = e;
     c->level = e * gain_mul;
@@ -939,6 +960,12 @@ static void param_set(music_t *m, int id, int val)
     case P_WOBBLE: d->wobble = v * 0.0005f; break;
     case P_TONE: d->tone = v >= 10.0f ? 1.0f : 1.0f - expf(-ORR_TAU * 700.0f * powf(16.0f, v / 10.0f) / ORR_SR); break;
     case P_DRIVE: d->drive = v * 0.1f; break;
+    case P_FTYPE: m->ftype = (int)v; break;
+    case P_RELEASE: m->release_s = 0.06f + v * v * 0.03f; break;          /* 60 ms .. 3 s */
+    case P_EXPR: m->expr = v * 0.1f; break;
+    case P_FENV: m->fenv_amt = v * 0.1f; break;
+    case P_LFO_RATE: m->lfo_hz = 0.05f * powf(2.0f, v * 0.65f); break;    /* 0.05 .. 4.5 Hz */
+    case P_LFO_DEPTH: m->lfo_oct = v * 0.2f; break;                       /* up to 2 octaves */
     default:
         if (id >= P_LVL_GEN && id < P_LVL_GEN + ORR_GENS) d->lvl_gen[id - P_LVL_GEN] = v / 7.0f;
         else if (id >= P_GEN_REG && id < P_GEN_REG + ORR_GENS) m->gen_oct[id - P_GEN_REG] = (int8_t)((int)v - 2);
@@ -1028,6 +1055,7 @@ static void do_cmd(music_t *m, const cmd_t *c)
 static void control_frame(music_t *m)
 {
     m->frame++;
+    m->lfo_ph += m->lfo_hz / ORR_FPS; if (m->lfo_ph >= 1.0f) m->lfo_ph -= 1.0f;
     live_frame(m);
     rings_frame(m);
     scene_frame(m);

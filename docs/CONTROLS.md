@@ -92,18 +92,24 @@ ON and DENSITY belong to the piece (saved in slots); the other four are sound se
 
 ## SYNTH
 
-The sound of the live voice and the rings. Up/Down picks a row; Left/Right, A or the crank (one step per 20°) change it. Saved with the settings, not in pieces.
+The sound of the live voice and every ring. Changes apply at once, to rings already playing too, so you can record and then reshape the sound. Up/Down picks a row; Left/Right, A or the crank change it (one turn of the crank covers a row's whole range). Saved with the settings, not in pieces.
 
 | Row | Range | Default |
 |-----|-------|---------|
 | WAVE | square to saw, 0–100% | saw 70% |
 | DETUNE | second oscillator, 0–30 cents | 6 cents |
 | SUB | a sine an octave below, 0–10 | 0 |
-| RESONANCE | filter peak, 0–10 | 4 |
-| BRIGHTNESS | how far the filter opens, 0–10 (5 = as designed) | 5 |
 | ATTACK | how softly notes swell in, 0–10 (30 ms to 0.8 s) | 0 |
-| VIBRATO | about 4.5 Hz, deeper as you push, 0–10 | 0 |
+| RELEASE | how long a note fades when it stops, 60 ms to 3 s | 60 ms |
 | GLIDE | 0–200 ms | 0 |
+| VIBRATO | about 4.5 Hz, deeper as you push, 0–10 | 0 |
+| FILTER | LOW PASS, BAND PASS, HIGH PASS | low pass |
+| CUTOFF | where the filter sits, 0–10 (5 = as designed) | 5 |
+| RESONANCE | filter peak, 0–10 | 4 |
+| EXPRESSION | how far crank speed opens the filter, 0–10 (0: fixed; 10: 300 Hz to 6 kHz) | 10 |
+| ENVELOPE | the filter opens on each new note and closes over about a second, 0–10 | 0 |
+| LFO RATE | speed of a slow filter sweep, 0.05–4.5 Hz | 0.3 Hz |
+| LFO DEPTH | how far it sweeps, up to ±2 octaves | 0 |
 
 ## MIXER
 

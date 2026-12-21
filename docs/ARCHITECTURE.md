@@ -108,6 +108,14 @@ Build 3 was better on the device but still dropped out badly, at instruction cou
 
 Build 6's meter on the device, two rings and all nine generators: average load 44%, worst block 128%. The average fits; single blocks don't. So on the device the engine now renders into a 46 ms FIFO at the start of each update frame, and the audio callback only copies out of it: a slow block is absorbed by the buffer. When the update loop stops (the system menu) the callback renders the shortfall itself, as before. One core, so the callback (which preempts the update loop) never renders while the update loop is rendering. The Simulator calls back from its own thread, so there the callback still renders for itself. Cost: about 46 ms more latency from crank to sound. SETTINGS shows the load and the number of GAPS (callbacks the FIFO could not fill).
 
+## Build 8: SYNTH reaches the rings; a filter section; input
+
+* Every SYNTH setting now reaches voices already sounding, every control frame (WAVE, DETUNE, SUB and RESONANCE were set only when a note started, so a ring kept its old sound until it changed note).
+* New rows: FILTER (low, band or high pass: the SVF computes all three, so free), RELEASE, EXPRESSION (how far crank speed opens the filter), ENVELOPE (per-note filter envelope) and an LFO on the cutoff (computed once a frame). BRIGHTNESS is now CUTOFF. All cost nothing per sample beyond the existing filter, except that a long RELEASE keeps voices sounding longer.
+* Settings file ORS4 (ORS3 migrated).
+* A D-pad tap pressed and released between two frames (when frames run long) is no longer lost.
+* The crank moves a setting one step per 36° (360° over the row's range), not 20°; TANK density too.
+
 ## CPU estimate without hardware (tools/arm_cost.py)
 
 The engine built with the SDK's device flags, run under qemu-arm with instruction tracing (ETCH CRANK's method), steady state per second of audio. Instructions are exact; cycles per instruction on the Playdate (code and data in SDRAM behind small caches) are not, so the share of the 168 MHz core is given at CPI 1.0 / 1.5 / 2.5.

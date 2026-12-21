@@ -319,6 +319,19 @@ static void test_expansion(void)
     int lit = 0;
     for (int f = 0; f < 30 * 10; f++) { frame(m); for (int y = 0; y < POND_H; y++) for (int x = 0; x < POND_W; x++) if (music_view(m)->pond_flash[y][x]) lit = 1; }
     CHECK(lit, "a ripple reaches a lily");
+    /* SYNTH reaches a ring that is already playing */
+    music_init(m, 80);
+    record_ring(m, 120, 0);
+    for (int f = 0; f < 30; f++) { post(m, CMD_INPUT, 0, 0, 0, 0); frame(m); }
+    post(m, CMD_PARAM, P_FTYPE, 2, 0, 0); post(m, CMD_PARAM, P_WAVE, 0, 0, 0);
+    int changed = 0, drones = 0;
+    for (int f = 0; f < 60; f++) {
+        post(m, CMD_INPUT, 0, 0, 0, 0); frame(m);
+        for (int i = 0; i < ORR_VOICES; i++) if (d->v[i].type == VT_DRONE && !d->v[i].releasing) {
+            drones++; if (d->v[i].ftype == 2 && d->v[i].mix == 0.0f) changed++;
+        }
+    }
+    CHECK(drones > 0 && changed == drones, "SYNTH changes a sounding ring (%d of %d)", changed, drones);
 }
 
 int main(void)

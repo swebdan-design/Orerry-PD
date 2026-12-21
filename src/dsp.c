@@ -297,14 +297,36 @@ static void voice_run(voice_t *v, float *L, float *R, float *SL, float *SR, int 
             for (int i = 0; i < n; i++) { sb[i] += sin01(phm) * sa; phm = wrap01(phm + dtb[i] * 0.5f); }
             v->phm = phm;
         }
-        /* state-variable low-pass */
-        for (int i = 0; i < n; i++) {
-            float v3 = sb[i] - bp;
-            float v1 = a1 * lp + a2 * v3;
-            float v2 = bp + a2 * lp + a3 * v3;
-            lp = 2.0f * v1 - lp;
-            bp = 2.0f * v2 - bp;
-            sb[i] = v2;
+        /* state-variable filter: v2 is the low pass, v1 the band pass,
+         * x - k v1 - v2 the high pass (SYNTH > FILTER); one loop per type */
+        if (v->ftype == 1) {
+            for (int i = 0; i < n; i++) {
+                float v3 = sb[i] - bp;
+                float v1 = a1 * lp + a2 * v3;
+                float v2 = bp + a2 * lp + a3 * v3;
+                lp = 2.0f * v1 - lp;
+                bp = 2.0f * v2 - bp;
+                sb[i] = v1 * 1.4f;
+            }
+        } else if (v->ftype == 2) {
+            for (int i = 0; i < n; i++) {
+                float x = sb[i];
+                float v3 = x - bp;
+                float v1 = a1 * lp + a2 * v3;
+                float v2 = bp + a2 * lp + a3 * v3;
+                lp = 2.0f * v1 - lp;
+                bp = 2.0f * v2 - bp;
+                sb[i] = x - k * v1 - v2;
+            }
+        } else {
+            for (int i = 0; i < n; i++) {
+                float v3 = sb[i] - bp;
+                float v1 = a1 * lp + a2 * v3;
+                float v2 = bp + a2 * lp + a3 * v3;
+                lp = 2.0f * v1 - lp;
+                bp = 2.0f * v2 - bp;
+                sb[i] = v2;
+            }
         }
         v->lp = lp; v->bp = bp;
         /* filter envelope and cutoff glide, per sample as before */

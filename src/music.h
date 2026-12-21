@@ -31,13 +31,17 @@ enum {
     P_GEN_REG,                        /* + ORR_GENS: register, 0..4, 2 = as designed  */
     P_GEN_LEN = P_GEN_REG + ORR_GENS, /* + ORR_GENS: note length, 0..10, 5 = as designed */
     P_GEN_X = P_GEN_LEN + ORR_GENS,   /* + ORR_GENS: each generator's own control  */
-    NPARAM = P_GEN_X + ORR_GENS
+    P_FTYPE = P_GEN_X + ORR_GENS,     /* SYNTH, added later: filter type, release, */
+    P_RELEASE, P_EXPR, P_FENV,        /* expression, filter envelope, LFO        */
+    P_LFO_RATE, P_LFO_DEPTH,
+    NPARAM
 };
-#define P_SYNTH_FIRST P_WAVE
-#define P_SYNTH_N     (P_GLIDE + 1)
 #define P_MIX_FIRST   P_LVL_LIVE
 #define P_MIX_N       (P_DRIVE + 1 - P_LVL_LIVE)
 extern const uint8_t param_max[NPARAM], param_default[NPARAM];
+/* the SYNTH page, in order */
+#define SYNTH_ROWS 14
+extern const uint8_t synth_rows[SYNTH_ROWS];
 
 typedef struct {
     uint8_t deg;        /* scale degree 0..7                       */

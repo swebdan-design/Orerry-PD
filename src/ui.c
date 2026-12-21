@@ -92,7 +92,7 @@ static void settings_defaults(settings_t *s)
 
 static void settings_save(void)
 {
-    uint8_t b[4 + sizeof(settings_t)] = { 'O', 'R', 'S', '3' };
+    uint8_t b[4 + sizeof(settings_t)] = { 'O', 'R', 'S', '4' };
     memcpy(b + 4, &U.set, sizeof U.set);
     U.P->file_write("settings.bin", b, 4 + (int)sizeof U.set);
 }
@@ -102,7 +102,8 @@ static void settings_load(void)
     uint8_t b[8 + sizeof(settings_t)];
     settings_defaults(&U.set);
     int n = U.P->file_read("settings.bin", b, sizeof b);
-    if (n == 4 + (int)sizeof U.set && memcmp(b, "ORS3", 4) == 0) memcpy(&U.set, b + 4, sizeof U.set);
+    if (n == 4 + (int)sizeof U.set && memcmp(b, "ORS4", 4) == 0) memcpy(&U.set, b + 4, sizeof U.set);
+    else if (n == 4 + 6 + P_FTYPE && memcmp(b, "ORS3", 4) == 0) memcpy(&U.set, b + 4, (size_t)(6 + P_FTYPE));   /* before the new SYNTH rows */
     else if (n == 4 + 6 + P_GEN_REG && memcmp(b, "ORS2", 4) == 0) memcpy(&U.set, b + 4, (size_t)(6 + P_GEN_REG));   /* before the generator pages */
     else if (n == 12 && memcmp(b, "ORS1", 4) == 0) {
         /* version 1: bpm, momentum, glide, osc mix, tilt, mic, speaker, first run */
@@ -383,6 +384,8 @@ static void focus_step(int d)
 static int dpad(const ui_input_t *in, int idx, uint32_t bit)
 {
     int r = 0;
+    /* pressed and let go between two frames (a slow frame): still a tap */
+    if ((in->pushed & bit) && !(in->held & bit)) { U.dhold[idx] = 0; U.dfired[idx] = 0; return 1; }
     if (in->held & bit) {
         U.dhold[idx]++;
         if (U.dhold[idx] == HOLD_F && !U.dfired[idx]) { U.dfired[idx] = 1; r = 2; }
@@ -491,8 +494,8 @@ static void tank_input(const ui_input_t *in)
     if (in->pushed & BTN_RIGHT) post(CMD_GEN_ON, U.tank_sel, 1, 0, 0, 0);
     U.crank_menu += in->crank;
     int d = v->gen_dens[U.tank_sel];
-    while (U.crank_menu >= 30.0f) { U.crank_menu -= 30.0f; if (d < 10) d++; }
-    while (U.crank_menu <= -30.0f) { U.crank_menu += 30.0f; if (d > 0) d--; }
+    while (U.crank_menu >= 36.0f) { U.crank_menu -= 36.0f; if (d < 10) d++; }   /* one turn, 0 to 10 */
+    while (U.crank_menu <= -36.0f) { U.crank_menu += 36.0f; if (d > 0) d--; }
     if (d != v->gen_dens[U.tank_sel]) post(CMD_GEN_DENS, U.tank_sel, d, 0, 0, 0);
     post(CMD_INPUT, 0, U.octave, 0, 0, 0);
 }
@@ -656,12 +659,20 @@ static void slots_draw(void)
 static const char *param_name(int p)
 {
     static const char *const n[NPARAM] = {
-        "WAVE", "DETUNE", "SUB", "RESONANCE", "BRIGHTNESS", "ATTACK", "VIBRATO", "GLIDE",
+        "WAVE", "DETUNE", "SUB", "RESONANCE", "CUTOFF", "ATTACK", "VIBRATO", "GLIDE",
         "LIVE", "RINGS", 0, 0, 0, 0, 0, 0, 0, 0, 0,
         "REVERB", "SPACE", "DELAY", "DELAY TIME", "FEEDBACK", "WOBBLE", "TONE", "DRIVE"
     };
     if (p >= P_LVL_GEN && p < P_LVL_GEN + ORR_GENS) return gen_names[p - P_LVL_GEN];
-    return n[p];
+    switch (p) {
+    case P_FTYPE: return "FILTER";
+    case P_RELEASE: return "RELEASE";
+    case P_EXPR: return "EXPRESSION";
+    case P_FENV: return "ENVELOPE";
+    case P_LFO_RATE: return "LFO RATE";
+    case P_LFO_DEPTH: return "LFO DEPTH";
+    }
+    return p <= P_DRIVE ? n[p] : "";
 }
 
 static const char *param_help(int p)
@@ -671,7 +682,13 @@ static const char *param_help(int p)
     case P_DETUNE: return "THE SECOND OSCILLATOR, 0-30 CENTS";
     case P_SUB: return "A SINE AN OCTAVE BELOW";
     case P_RES: return "THE FILTER'S PEAK";
-    case P_BRIGHT: return "HOW FAR THE FILTER OPENS";
+    case P_BRIGHT: return "WHERE THE FILTER SITS; 5 AS DESIGNED";
+    case P_FTYPE: return "LOW PASS, BAND PASS OR HIGH PASS";
+    case P_RELEASE: return "HOW LONG A NOTE FADES WHEN IT STOPS";
+    case P_EXPR: return "HOW FAR CRANK SPEED OPENS THE FILTER";
+    case P_FENV: return "THE FILTER OPENS ON EACH NEW NOTE";
+    case P_LFO_RATE: return "THE FILTER SWEEP'S SPEED";
+    case P_LFO_DEPTH: return "HOW FAR THE FILTER SWEEPS";
     case P_ATTACK: return "HOW SOFTLY NOTES SWELL IN";
     case P_VIBRATO: return "GENTLE PITCH WAVER, DEEPER AS YOU PUSH";
     case P_GLIDE: return "SLIDE BETWEEN NOTES";
@@ -696,6 +713,10 @@ static void param_value(int p, char *out, int n)
     case P_GLIDE: snprintf(out, (size_t)n, "%d MS", v * 10); return;
     case P_DETUNE: snprintf(out, (size_t)n, "%d CENTS", v * 3); return;
     case P_TIME: snprintf(out, (size_t)n, "%s BEAT", beats[v % 6]); return;
+    case P_FTYPE: { static const char *const ft[3] = { "LOW PASS", "BAND PASS", "HIGH PASS" }; snprintf(out, (size_t)n, "%s", ft[v % 3]); return; }
+    case P_RELEASE: { int ms = 60 + v * v * 30; if (ms < 1000) snprintf(out, (size_t)n, "%d MS", ms); else snprintf(out, (size_t)n, "%d.%d S", ms / 1000, ms / 100 % 10); return; }
+    case P_LFO_RATE: { static const char *const hz[11] = { "0.05", "0.08", "0.12", "0.19", "0.3", "0.5", "0.7", "1.1", "1.8", "2.8", "4.5" };
+        snprintf(out, (size_t)n, "%s HZ", hz[v % 11]); return; }
     default: break;
     }
     if (p >= P_LVL_GEN && p < P_LVL_GEN + ORR_GENS && !music_view(U.M)->gen_on[p - P_LVL_GEN])
@@ -714,35 +735,39 @@ static void param_change(int p, int d)
     U.pending_settings = 1;                  /* saved when the game pauses (menu, lock, exit): a file write while playing can stall the audio */
 }
 
-static void params_input(const ui_input_t *in, int first, int n, int *sel)
+static int prow(int first, const uint8_t *rows, int i) { return rows ? rows[i] : first + i; }
+
+static void params_input(const ui_input_t *in, int first, const uint8_t *rows, int n, int *sel)
 {
     post(CMD_INPUT, 0, U.octave, 0, 0, 0);
     if (in->pushed & BTN_B) { go(S_PLAY); return; }
     if (in->pushed & BTN_UP) *sel = (*sel + n - 1) % n;
     if (in->pushed & BTN_DOWN) *sel = (*sel + 1) % n;
-    int p = first + *sel;
+    int p = prow(first, rows, *sel);
     if (in->pushed & BTN_LEFT) param_change(p, -1);
     if (in->pushed & BTN_RIGHT) param_change(p, 1);
     if (in->pushed & BTN_A) param_change(p, U.set.param[p] >= param_max[p] ? -param_max[p] : 1);
     U.crank_menu += in->crank;
-    while (U.crank_menu >= 20.0f) { U.crank_menu -= 20.0f; param_change(p, 1); }
-    while (U.crank_menu <= -20.0f) { U.crank_menu += 20.0f; param_change(p, -1); }
+    float step = 360.0f / (float)param_max[p];          /* one turn covers the whole range */
+    if (step > 90.0f) step = 90.0f;
+    while (U.crank_menu >= step) { U.crank_menu -= step; param_change(p, 1); }
+    while (U.crank_menu <= -step) { U.crank_menu += step; param_change(p, -1); }
 }
 
 #define PROWS 9
-static void params_draw(const char *title, const char *mid, int first, int n, int sel)
+static void params_draw(const char *title, const char *mid, int first, const uint8_t *rows, int n, int sel)
 {
     title_bar(title, mid, "B BACK");
     int top = sel - PROWS / 2;
     if (top > n - PROWS) top = n - PROWS;
     if (top < 0) top = 0;
     for (int r = 0; r < PROWS && top + r < n; r++) {
-        int i = top + r, p = first + i;
+        int i = top + r, p = prow(first, rows, i);
         int y = 20 + r * 21;
         int s = i == sel, c = s ? C_DARK : C_LIGHT;
         if (s) gfx_fill(10, y, 380, 18, C_LIGHT);
         /* a heading where the FX start */
-        if (p == P_REVERB && !s) gfx_hline(10, y - 2, 380, C_LIGHT);
+        if ((p == P_REVERB || p == P_FTYPE) && !s && r > 0) gfx_hline(10, y - 2, 380, C_LIGHT);
         gfx_text(20, y + 5, F_MAIN, 1, c, param_name(p));
         int mx = param_max[p], v = U.set.param[p];
         int w = 120, bx = 150;
@@ -754,7 +779,7 @@ static void params_draw(const char *title, const char *mid, int first, int n, in
     if (top > 0) gfx_text_c(200, 16, F_SMALL, 1, C_LIGHT, "^");
     if (top + PROWS < n) gfx_text_c(200, 208, F_SMALL, 1, C_LIGHT, "v");
     gfx_hline(0, 214, GFX_W, C_LIGHT);
-    gfx_text_c(200, 222, F_SMALL, 1, C_LIGHT, param_help(first + sel));
+    gfx_text_c(200, 222, F_SMALL, 1, C_LIGHT, param_help(prow(first, rows, sel)));
 }
 
 /* ---- a generator's page: A on a TANK row ---------------------------------------- *
@@ -982,7 +1007,8 @@ static void gen_input(const ui_input_t *in)
     if (in->pushed & BTN_LEFT) d = -1;
     if (in->pushed & BTN_RIGHT) d = 1;
     U.crank_menu += in->crank;
-    float step = U.gen_sel == 1 ? 30.0f : 20.0f;
+    float step = U.gen_sel <= 1 ? 36.0f : 360.0f / (float)param_max[gen_row_param(U.gen_sel)];
+    if (step > 90.0f) step = 90.0f;
     while (U.crank_menu >= step) { U.crank_menu -= step; d++; }
     while (U.crank_menu <= -step) { U.crank_menu += step; d--; }
     if (U.gen_sel == 0) {
@@ -1295,8 +1321,8 @@ void ui_frame(const ui_input_t *in)
     case S_ALBUM: album_input(in); if (U.screen == S_ALBUM) album_draw(in); break;
     case S_SLOTS: slots_input(in); if (U.screen == S_SLOTS) slots_draw(); break;
     case S_SETTINGS: settings_input(in); if (U.screen == S_SETTINGS) settings_draw(); break;
-    case S_SYNTH: params_input(in, P_SYNTH_FIRST, P_SYNTH_N, &U.synth_sel); if (U.screen == S_SYNTH) params_draw("SYNTH", "LIVE AND RINGS", P_SYNTH_FIRST, P_SYNTH_N, U.synth_sel); break;
-    case S_MIXER: params_input(in, P_MIX_FIRST, P_MIX_N, &U.mix_sel); if (U.screen == S_MIXER) params_draw("MIXER", "LEVELS AND FX", P_MIX_FIRST, P_MIX_N, U.mix_sel); break;
+    case S_SYNTH: params_input(in, 0, synth_rows, SYNTH_ROWS, &U.synth_sel); if (U.screen == S_SYNTH) params_draw("SYNTH", "LIVE AND RINGS", 0, synth_rows, SYNTH_ROWS, U.synth_sel); break;
+    case S_MIXER: params_input(in, P_MIX_FIRST, NULL, P_MIX_N, &U.mix_sel); if (U.screen == S_MIXER) params_draw("MIXER", "LEVELS AND FX", P_MIX_FIRST, NULL, P_MIX_N, U.mix_sel); break;
     case S_ABOUT:
         post(CMD_INPUT, 0, U.octave, 0, 0, 0);
         about_draw();

@@ -40,6 +40,7 @@ typedef struct {
     float    env, env_att, env_rel;      /* AR envelope for one-shots        */
     float    cut, cut_target;            /* Hz                               */
     float    fenv, fenv_dec, fenv_amt;   /* filter envelope (pluck, acid)    */
+    uint8_t  ftype;                      /* 0 low pass, 1 band pass, 2 high pass */
     float    res;                        /* 0..1                             */
     float    lp, bp;                     /* SVF state                        */
     float    pan;                        /* -1..1                            */
