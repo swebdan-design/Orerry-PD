@@ -208,7 +208,7 @@ static void test_scenes(void)
         }
         CHECK(sc->keys[sc->nkeys - 1].sec >= 360 && sc->keys[sc->nkeys - 1].sec <= 600, "scene %d arc 6-10 min", s);
     }
-    /* LAST LIGHT, docked: it plays and ends in silence by itself */
+    /* APHELION, docked: it plays and ends in silence by itself */
     music_t *m = music_get();
     music_init(m, 31);
     post(m, CMD_SCENE, 7, 0, 0, 0);
@@ -220,7 +220,7 @@ static void test_scenes(void)
         if (music_view(m)->ended) { ended_at = f / 30; break; }
     }
     CHECK(loud > 1e6f, "the scene is audible");
-    CHECK(ended_at > 400, "LAST LIGHT ends in silence on its own (at %d s)", ended_at);
+    CHECK(ended_at > 400, "APHELION ends in silence on its own (at %d s)", ended_at);
 }
 
 static void test_echo_answers(void)

@@ -934,7 +934,7 @@ void ui_frame(const ui_input_t *in)
     if (U.frame % 30 == 0) post(CMD_SPEAKER, speaker_active(), 0, 0, 0, 0);
     post(CMD_ALBUM, in->docked, 0, 0, 0, 0);
 
-    /* the accelerometer runs only when tilt is on, or for MOTH */
+    /* the accelerometer runs only when tilt is on, or for AXIAL TILT */
     int want_accel = U.set.tilt || (v->scene >= 0 && orr_scenes[v->scene].tilt);
     if (want_accel != U.accel_on && U.P->accel) { U.P->accel(want_accel); U.accel_on = want_accel; }
     if (U.accel_on) post(CMD_TILT, 0, 0, 0, in->ax, in->ay);

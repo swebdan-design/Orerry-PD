@@ -61,7 +61,7 @@ Playdate SDK **3.1.2** (Linux), `arm-none-eabi-gcc` 13.2.1. Built with `make`: `
 
 ## Run in the real Simulator (SDK 3.1.2, Linux)
 
-`tools/sim_walk.py` (with `--video`, a ~100 s screen and sound recording to `build/simulator/orrery_sim.mp4`, not committed) drives the Simulator headless (Xvfb, xdotool, a PulseAudio null sink) through the whole walkthrough: boot card, title, first-run cards, PLAY, cranking in all four button layers, spin-down, rocking, recording two rings, push and brake, overdub, TANK, ALBUM (UNDERTOW loaded, crank docked), SLOTS save and load, SETTINGS, About, quit, relaunch and resume. Everything worked first time with no code changes and no crashes.
+`tools/sim_walk.py` (with `--video`, a ~100 s screen and sound recording to `build/simulator/orrery_sim.mp4`, not committed) drives the Simulator headless (Xvfb, xdotool, a PulseAudio null sink) through the whole walkthrough: boot card, title, first-run cards, PLAY, cranking in all four button layers, spin-down, rocking, recording two rings, push and brake, overdub, TANK, ALBUM (BINARY loaded, crank docked), SLOTS save and load, SETTINGS, About, quit, relaunch and resume. Everything worked first time with no code changes and no crashes.
 
 * **Screens:** settings, About, TANK, slots and album match the host renders pixel for pixel; the only differing pixels are state (the SAVED notice, the build date, the selected row, moving rings).
 * **Drawing straight into the frame** works: the Simulator shows `getFrame()` and nothing clears it.
@@ -93,7 +93,7 @@ With the half-rate reverb (phase-4 saving 1, applied at Synth Centric's request)
 
 ## Measured on the host
 
-* `make test`: 45,000+ checks, including every generator note in key across all six scales, the voice budgets, momentum maths, loop snapping, save round trips and LAST LIGHT ending in silence on its own.
+* `make test`: 45,000+ checks, including every generator note in key across all six scales, the voice budgets, momentum maths, loop snapping, save round trips and APHELION ending in silence on its own.
 * `make soak` (before the expansion): 60 minutes with all generators at full density and four rings being pushed. Never more than 10 of 12 voices, no NaN, peak −1.8 dBFS, about 138× real time on the build machine.
 
 ## To measure on hardware

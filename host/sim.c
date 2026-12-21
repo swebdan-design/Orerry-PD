@@ -212,7 +212,7 @@ static int tour(const char *dir)
     /* a scene from the album, played docked */
     ui_menu(2, VIEW_ALBUM); step(0, 0, 0); tap(BTN_DOWN); tap(BTN_DOWN); tap(BTN_DOWN); tap(BTN_DOWN);
     tap(BTN_A); idle(300, 1);
-    snap(dir, "10_scene_undertow");
+    snap(dir, "10_scene_binary");
     printf("tour: 12 screens in %s\n", dir);
     return 0;
 }
@@ -311,7 +311,7 @@ static int video(const char *dir)
     CAP("B: BACK TO PLAY"); tap(BTN_B); idle(150, 0);
     CAP("MENU > VIEW > ALBUM"); ui_menu(2, VIEW_ALBUM); idle(40, 0);
     CAP("DOWN"); for (int i = 0; i < 5; i++) { tap(BTN_DOWN); idle(12, 0); }
-    CAP("A: LOAD UNDERTOW"); tap(BTN_A);
+    CAP("A: LOAD BINARY"); tap(BTN_A);
     CAP("CRANK DOCKED: ALBUM MODE"); idle(420, 1);
     CAP("MENU > VIEW > SLOTS: A SAVES"); ui_menu(2, VIEW_SLOTS); idle(30, 1); step(BTN_A, 0, 1); idle(60, 1);
     CAP("ORRERY - BY SYNTH CENTRIC"); ui_menu(2, VIEW_PLAY); idle(120, 1);

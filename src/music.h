@@ -129,9 +129,9 @@ typedef struct {
     scene_ring_t ring[ORR_RINGS];
     uint8_t nkeys;
     const scene_key_t *keys;
-    uint8_t tilt;           /* scene reacts to tilt (MOTH)               */
-    int8_t  echo_ring;      /* ECHO also answers this ring (CALL), or -1 */
-    int8_t  twin_cents;     /* ring 2 held this far off pitch (UNDERTOW) */
+    uint8_t tilt;           /* scene reacts to tilt (AXIAL TILT)               */
+    int8_t  echo_ring;      /* ECHO also answers this ring (CONJUNCTION), or -1 */
+    int8_t  twin_cents;     /* ring 2 held this far off pitch (BINARY) */
 } scene_t;
 
 #define ORR_SCENES 8

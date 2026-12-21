@@ -17,7 +17,7 @@
 
 #define N(s, l, d, o, v) { s, l, d, o, v }
 
-/* 1 STILL WATER: one ring, MOTE only; the opening */
+/* 1 ACCRETION: one ring, MOTE only; the opening */
 static const scene_note_t sw_r0[] = {
     N(0, 28, 0, 0, 150), N(32, 24, 1, 0, 120), N(56, 8, 2, 0, 90)
 };
@@ -27,7 +27,7 @@ static const scene_key_t sw_k[] = {
     { 420, { 0, -1, -1, -1, -1 }, 0 }
 };
 
-/* 2 LANTERN: warm rings, CHIME at the edges */
+/* 2 PERIHELION: warm rings, CHIME at the edges */
 static const scene_note_t ln_r0[] = {
     N(0, 14, 0, 0, 170), N(16, 12, 2, 0, 140), N(32, 14, 1, 0, 160), N(48, 12, 3, 0, 130)
 };
@@ -40,7 +40,7 @@ static const scene_key_t ln_k[] = {
     { 480, { 0, -1, -1, 0, 1 }, 0 }
 };
 
-/* 3 SLOW TIDE: ORBIT locked to two rings */
+/* 3 TIDAL LOCK: ORBIT locked to two rings */
 static const scene_note_t st_r0[] = {
     N(0, 30, 0, -1, 150), N(32, 30, 4, -1, 140)
 };
@@ -53,7 +53,7 @@ static const scene_key_t st_k[] = {
     { 470, { 0, 0, -1, 0, 0 }, 0 }
 };
 
-/* 4 VERDIGRIS: DRIFT's acid line under dark rings */
+/* 4 REGOLITH: DRIFT's acid line under dark rings */
 static const scene_note_t vg_r0[] = {
     N(0, 60, 0, -1, 140), N(64, 60, 1, -1, 120)
 };
@@ -66,7 +66,7 @@ static const scene_key_t vg_k[] = {
     { 480, { 0, -1, 0, 0, 0 }, 0 }
 };
 
-/* 5 MOTH: bright, sparse, tilt-reactive */
+/* 5 AXIAL TILT: bright, sparse, tilt-reactive */
 static const scene_note_t mo_r0[] = {
     N(0, 10, 4, 1, 120), N(16, 10, 5, 1, 100), N(40, 14, 3, 1, 110)
 };
@@ -79,7 +79,7 @@ static const scene_key_t mo_k[] = {
     { 420, { 0, -1, -1, 0, 0 }, 0 }
 };
 
-/* 6 UNDERTOW: four rings, a detuned phasing pair */
+/* 6 BINARY: four rings, a detuned phasing pair */
 static const scene_note_t ut_r0[] = { N(0, 62, 0, -1, 150) };
 static const scene_note_t ut_r1[] = { N(0, 62, 0, -1, 140) };       /* the phasing twin */
 static const scene_note_t ut_r2[] = { N(0, 30, 2, 0, 120), N(32, 30, 4, 0, 110) };
@@ -90,7 +90,7 @@ static const scene_key_t ut_k[] = {
     { 540, { 0, 0, 0, 0, 0 }, 0 }
 };
 
-/* 7 CALL: ECHO answering pre-recorded phrases */
+/* 7 CONJUNCTION: ECHO answering pre-recorded phrases */
 static const scene_note_t cl_r0[] = {
     N(0, 3, 0, 0, 170), N(4, 3, 2, 0, 160), N(8, 6, 4, 0, 170), N(20, 3, 3, 0, 150), N(24, 8, 1, 0, 160)
 };
@@ -101,7 +101,7 @@ static const scene_key_t cl_k[] = {
     { 480, { 0, -1, -1, 0, 0 }, 0 }
 };
 
-/* 8 LAST LIGHT: everything on, then a long spin-down to silence */
+/* 8 APHELION: everything on, then a long spin-down to silence */
 static const scene_note_t ll_r0[] = { N(0, 30, 0, -1, 160), N(32, 30, 5, -1, 140) };
 static const scene_note_t ll_r1[] = { N(0, 14, 2, 0, 140), N(16, 14, 4, 0, 130), N(32, 28, 3, 0, 130) };
 static const scene_note_t ll_r2[] = { N(4, 4, 7, 0, 110), N(36, 4, 6, 0, 110) };
@@ -115,21 +115,21 @@ static const scene_key_t ll_k[] = {
 #define K(arr) (uint8_t)(sizeof arr / sizeof arr[0]), arr
 
 const scene_t orr_scenes[ORR_SCENES] = {
-    { "STILL WATER", "One ring, MOTE only; the opening.", 2, SC_DRONE, 66,
+    { "ACCRETION", "One ring, MOTE only; the opening.", 2, SC_DRONE, 66,
       1, { R(sw_r0, 4, 1.0f) }, K(sw_k), 0, -1, 0 },
-    { "LANTERN", "Warm rings with CHIME at the edges.", 9, SC_MINPENT, 72,
+    { "PERIHELION", "Warm rings with CHIME at the edges.", 9, SC_MINPENT, 72,
       2, { R(ln_r0, 4, 1.0f), R(ln_r1, 4, 0.9f) }, K(ln_k), 0, -1, 0 },
-    { "SLOW TIDE", "ORBIT locked to two rings.", 4, SC_DORIAN, 70,
+    { "TIDAL LOCK", "ORBIT locked to two rings.", 4, SC_DORIAN, 70,
       2, { R(st_r0, 4, 1.0f), R(st_r1, 4, 0.9f) }, K(st_k), 0, -1, 0 },
-    { "VERDIGRIS", "DRIFT's acid line under dark rings.", 0, SC_PHRYGIAN, 68,
+    { "REGOLITH", "DRIFT's acid line under dark rings.", 0, SC_PHRYGIAN, 68,
       2, { R(vg_r0, 8, 1.0f), R(vg_r1, 4, 0.8f) }, K(vg_k), 0, -1, 0 },
-    { "MOTH", "Bright, sparse, tilt-reactive.", 7, SC_MAJPENT, 80,
+    { "AXIAL TILT", "Bright, sparse, tilt-reactive.", 7, SC_MAJPENT, 80,
       2, { R(mo_r0, 4, 0.9f), R(mo_r1, 4, 1.0f) }, K(mo_k), 1, -1, 0 },
-    { "UNDERTOW", "Four rings and a detuned phasing pair.", 5, SC_MINOR, 64,
+    { "BINARY", "Four rings and a detuned phasing pair.", 5, SC_MINOR, 64,
       4, { R(ut_r0, 4, 1.0f), R(ut_r1, 4, 1.0f), R(ut_r2, 4, 0.9f), R(ut_r3, 4, 0.8f) }, K(ut_k), 0, -1, -14 },
-    { "CALL", "ECHO answering pre-recorded phrases.", 10, SC_DORIAN, 72,
+    { "CONJUNCTION", "ECHO answering pre-recorded phrases.", 10, SC_DORIAN, 72,
       2, { R(cl_r0, 4, 1.0f), R(cl_r1, 8, 0.9f) }, K(cl_k), 0, 0, 0 },
-    { "LAST LIGHT", "Everything on, then a long spin-down.", 2, SC_MINOR, 72,
+    { "APHELION", "Everything on, then a long spin-down.", 2, SC_MINOR, 72,
       3, { R(ll_r0, 4, 1.0f), R(ll_r1, 4, 1.0f), R(ll_r2, 4, 0.9f) }, K(ll_k), 0, -1, 0 },
 };
 

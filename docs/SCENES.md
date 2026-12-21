@@ -7,13 +7,13 @@ The build wrote first drafts of all eight so the album is playable. Re-author th
 ## A scene
 
 ```c
-{ "LANTERN", "Warm rings with CHIME at the edges.",   /* name, one-line note        */
+{ "PERIHELION", "Warm rings with CHIME at the edges.",   /* name, one-line note        */
   9, SC_MINPENT, 72,                                  /* key (0 = C), scale, BPM    */
   2, { R(ln_r0, 4, 1.0f), R(ln_r1, 4, 0.9f) },        /* rings: notes, bars, momentum */
   K(ln_k),                                            /* the arc                    */
-  0,                                                  /* 1 = turns tilt on (MOTH)   */
-  -1,                                                 /* ECHO also answers ring n, or -1 (CALL uses 0) */
-  0 }                                                 /* ring 2 held this many cents off (UNDERTOW: -14) */
+  0,                                                  /* 1 = turns tilt on (AXIAL TILT)   */
+  -1,                                                 /* ECHO also answers ring n, or -1 (CONJUNCTION uses 0) */
+  0 }                                                 /* ring 2 held this many cents off (BINARY: -14) */
 ```
 
 ## Ring notes
@@ -45,13 +45,13 @@ Densities are interpolated between keys. Pushes keep the authored rings alive; o
 
 | # | Scene       | Key / scale  | Character                                     |
 |---|-------------|--------------|-----------------------------------------------|
-| 1 | STILL WATER | D Drone      | One ring, MOTE only; the opening              |
-| 2 | LANTERN     | A Minor pent | Warm rings, CHIME at the edges                |
-| 3 | SLOW TIDE   | E Dorian     | ORBIT locked to two rings                     |
-| 4 | VERDIGRIS   | C Phrygian   | DRIFT's acid line under dark rings            |
-| 5 | MOTH        | G Major pent | Bright, sparse, tilt-reactive                 |
-| 6 | UNDERTOW    | F Minor      | Four rings, a detuned phasing pair            |
-| 7 | CALL        | A# Dorian    | ECHO answering pre-recorded phrases           |
-| 8 | LAST LIGHT  | D Minor      | Everything on, then a long spin-down          |
+| 1 | ACCRETION   | D Drone      | One ring, MOTE only; the opening              |
+| 2 | PERIHELION  | A Minor pent | Warm rings, CHIME at the edges                |
+| 3 | TIDAL LOCK  | E Dorian     | ORBIT locked to two rings                     |
+| 4 | REGOLITH    | C Phrygian   | DRIFT's acid line under dark rings            |
+| 5 | AXIAL TILT  | G Major pent | Bright, sparse, tilt-reactive                 |
+| 6 | BINARY      | F Minor      | Four rings, a detuned phasing pair            |
+| 7 | CONJUNCTION | A# Dorian    | ECHO answering pre-recorded phrases           |
+| 8 | APHELION    | D Minor      | Everything on, then a long spin-down          |
 
 The pixel font has no flat sign, so B♭ is spelled A#.
