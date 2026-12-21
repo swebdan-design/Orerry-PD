@@ -193,6 +193,18 @@ static void voice_run(voice_t *v, float *L, float *R, float *SL, float *SR, int 
     pl *= lv; pr *= lv;
     float sl = pl * v->send, sr = pr * v->send;
     int one_shot = v->type != VT_DRONE;
+    /* filter coefficients once a block (32 samples, 0.7 ms): zero-delay-feedback
+     * SVF, g = tan(pi fc / sr) */
+    float fa1 = 0, fa2 = 0, fa3 = 0;
+    if (v->type == VT_DRONE || v->type == VT_PLUCK || v->type == VT_ACID || v->type == VT_ECHO ||
+        v->type == VT_PIZZ || v->type == VT_PAD) {
+        float fc = orr_clampf(v->cut + v->fenv * v->fenv_amt, 30.0f, 12000.0f);
+        float w = fc * inv_sr * 0.5f;
+        float g = sin01(w) / sin01(w + 0.25f);
+        float k = 2.0f * (1.0f - 0.92f * v->res);
+        fa1 = 1.0f / (1.0f + g * (g + k));
+        fa2 = g * fa1; fa3 = g * fa2;
+    }
     for (int i = 0; i < n; i++) {
         v->freq += (v->freq_target - v->freq) * v->glide;
         v->gain += (v->gain_target - v->gain) * v->gain_k;
@@ -237,15 +249,18 @@ static void voice_run(voice_t *v, float *L, float *R, float *SL, float *SR, int 
                 while (v->sample_pos >= (float)v->sample_len) v->sample_pos -= (float)v->sample_len;
                 s2 = s1;
             } else {
+                /* square = the saw half a cycle on, minus the saw: the same
+                 * band-limited wave with three BLEPs per oscillator, not four */
+                float ma = 2.0f * v->mix - 1.0f, mb = 1.0f - v->mix;
+                float h1 = wrap01(v->ph1 + 0.5f);
                 float saw1 = 2.0f * v->ph1 - 1.0f - blep(v->ph1, dt);
-                float sq1 = (v->ph1 < 0.5f ? 1.0f : -1.0f) + blep(v->ph1, dt) -
-                            blep(wrap01(v->ph1 + 0.5f), dt);
+                float sawh1 = 2.0f * h1 - 1.0f - blep(h1, dt);
                 float dt2 = dt * v->detune;
+                float h2 = wrap01(v->ph2 + 0.5f);
                 float saw2 = 2.0f * v->ph2 - 1.0f - blep(v->ph2, dt2);
-                float sq2 = (v->ph2 < 0.5f ? 1.0f : -1.0f) + blep(v->ph2, dt2) -
-                            blep(wrap01(v->ph2 + 0.5f), dt2);
-                s1 = saw1 * v->mix + sq1 * (1.0f - v->mix);
-                s2 = saw2 * v->mix + sq2 * (1.0f - v->mix);
+                float sawh2 = 2.0f * h2 - 1.0f - blep(h2, dt2);
+                s1 = saw1 * ma + sawh1 * mb;
+                s2 = saw2 * ma + sawh2 * mb;
                 v->ph1 = wrap01(v->ph1 + dt);
                 v->ph2 = wrap01(v->ph2 + dt2);
             }
@@ -254,17 +269,10 @@ static void voice_run(voice_t *v, float *L, float *R, float *SL, float *SR, int 
                 x += sin01(v->phm) * v->sub * 0.6f;
                 v->phm = wrap01(v->phm + dt * 0.5f);
             }
-            /* state-variable low-pass */
-            float fc = v->cut + v->fenv * v->fenv_amt;
+            /* state-variable low-pass (coefficients from the block start) */
             if (v->fenv_amt > 0) v->fenv *= v->fenv_dec;
             v->cut += (v->cut_target - v->cut) * 0.002f;
-            fc = orr_clampf(fc, 30.0f, 12000.0f);
-            /* zero-delay-feedback SVF (stable at any cutoff); g = tan(pi fc/sr) */
-            float w = fc * inv_sr * 0.5f;
-            float g = sin01(w) / sin01(w + 0.25f);
-            float k = 2.0f * (1.0f - 0.92f * v->res);
-            float a1 = 1.0f / (1.0f + g * (g + k));
-            float a2 = g * a1, a3 = g * a2;
+            float a1 = fa1, a2 = fa2, a3 = fa3;
             float v3 = x - v->bp;
             float v1 = a1 * v->lp + a2 * v3;
             float v2 = v->bp + a2 * v->lp + a3 * v3;

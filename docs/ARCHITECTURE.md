@@ -79,6 +79,18 @@ Playdate SDK **3.1.2** (Linux), `arm-none-eabi-gcc` 13.2.1. Built with `make`: `
 * **Album scenes are unchanged:** they script the first five generators (`ORR_SCENE_GENS`) and keep the new four off.
 * **Decided myself:** ROOT on by default (it only plays once rings make a chord); RAIN, SILT and SWELL off; level 7 of 10 = unity so every part can be lifted as well as lowered; GLIDE and OSC MIX moved from SETTINGS to SYNTH (as WAVE).
 
+## CPU estimate without hardware (tools/arm_cost.py)
+
+The engine built with the SDK's device flags, run under qemu-arm with instruction tracing (ETCH CRANK's method), steady state per second of audio. Instructions are exact; cycles per instruction on the Playdate (code and data in SDRAM behind small caches) are not, so the share of the 168 MHz core is given at CPI 1.0 / 1.5 / 2.5.
+
+| Load | M instr/s | % of core |
+|------|-----------|-----------|
+| idle (MOTE, ECHO, ROOT, no rings) | 28.5 | 17 / 25 / 42 |
+| two rings | 49.2 | 29 / 44 / 73 |
+| full: four rings, all nine generators at 10, crank turning | 83.1 | 49 / 74 / 124 |
+
+The reverb and delay (`dsp_master`) are a fixed 24.9 M/s; the rest is voices. Two savings that leave the sound unchanged took full load from 101 to 83 M/s: filter coefficients once per 32-sample block instead of every sample, and the square wave built from two saws (three BLEPs per oscillator, not four). At a plausible CPI of 1.5, full load is over the brief's 60% line; the phase-4 savings (half-rate reverb, three combs, fewer generator voices) are next, to be confirmed by the device meter.
+
 ## Measured on the host
 
 * `make test`: 45,000+ checks, including every generator note in key across all six scales, the voice budgets, momentum maths, loop snapping, save round trips and LAST LIGHT ending in silence on its own.
