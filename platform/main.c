@@ -23,23 +23,57 @@
 static PlaydateAPI *pd;
 
 /* ---- audio ------------------------------------------------------------------- */
-/* the load meter: milliseconds spent in the callback against the audio it
- * made.  The clock ticks in whole milliseconds, so over a second of
- * callbacks the sum is a fair estimate; the worst block is coarse. */
-static uint32_t ld_ms, ld_samples, ld_worst;
+/* Audio is rendered ahead into a FIFO, about 46 ms deep, topped up at the
+ * start of every update frame; the callback only copies out of it.  An
+ * occasional slow block (the device's caches, the OS) is then absorbed by
+ * the buffer instead of reaching the speaker as a gap.  If the FIFO runs
+ * low (the system menu stops the update loop) the callback renders the
+ * shortfall itself, as before.  One core: the callback preempts the update
+ * loop, so the engine never runs in both at once while `busy` is honoured.
+ *
+ * The meter: milliseconds spent rendering against the audio made, and the
+ * number of gaps (callbacks the FIFO could not fill). */
+#define FIFO_N   8192                    /* power of two                      */
+#define FIFO_LEAD 2048                   /* samples kept ahead (46 ms)        */
+static int16_t fifo_l[FIFO_N], fifo_r[FIFO_N];
+static volatile uint32_t fifo_w, fifo_r_pos;
+static volatile int fifo_busy;
+static uint32_t ld_ms, ld_samples, ld_gaps;
+
+static void fifo_fill(uint32_t lead)
+{
+    while (fifo_w - fifo_r_pos < lead) {
+        uint32_t idx = fifo_w & (FIFO_N - 1);
+        uint32_t n = 256;
+        if (n > FIFO_N - idx) n = FIFO_N - idx;
+        uint32_t t0 = pd->system->getCurrentTimeMilliseconds();
+        music_render(music_get(), fifo_l + idx, fifo_r + idx, (int)n);
+        ld_ms += pd->system->getCurrentTimeMilliseconds() - t0;
+        ld_samples += n;
+        fifo_w += n;
+    }
+    if (ld_samples >= 44100u * 2u) {
+        ui_audio_load = (int)(ld_ms * 100u * 44100u / (ld_samples * 1000u));
+        ui_audio_worst = (int)ld_gaps;
+        ld_ms = ld_samples = 0;
+    }
+}
+
 static int audio_cb(void *ctx, int16_t *left, int16_t *right, int len)
 {
     (void)ctx;
-    uint32_t t0 = pd->system->getCurrentTimeMilliseconds();
-    music_render(music_get(), left, right, len);
-    uint32_t dt = pd->system->getCurrentTimeMilliseconds() - t0;
-    ld_ms += dt;
-    ld_samples += (uint32_t)len;
-    if (len > 0) { uint32_t w = dt * 4410000u / ((uint32_t)len * 1000u); if (w > ld_worst) ld_worst = w; }
-    if (ld_samples >= 44100u * 2u) {
-        ui_audio_load = (int)(ld_ms * 100u * 44100u / (ld_samples * 1000u));
-        ui_audio_worst = (int)ld_worst;
-        ld_ms = ld_samples = ld_worst = 0;
+    if (fifo_w - fifo_r_pos < (uint32_t)len && !fifo_busy) fifo_fill((uint32_t)len);
+    uint32_t avail = fifo_w - fifo_r_pos;
+    int n = (uint32_t)len < avail ? len : (int)avail;
+    for (int i = 0; i < n; i++) {
+        uint32_t idx = (fifo_r_pos + (uint32_t)i) & (FIFO_N - 1);
+        left[i] = fifo_l[idx];
+        if (right) right[i] = fifo_r[idx];
+    }
+    fifo_r_pos += (uint32_t)n;
+    if (n < len) {                       /* a gap: should not happen */
+        ld_gaps++;
+        for (int i = n; i < len; i++) { left[i] = 0; if (right) right[i] = 0; }
     }
     return 1;
 }
@@ -125,6 +159,14 @@ static int update(void *ud)
     ui_input_t in;
     int k, s, v;
     (void)ud;
+#if TARGET_PLAYDATE
+    /* the device: one core, so the engine runs here and the callback only
+     * copies.  The Simulator calls back from its own audio thread, so there
+     * the callback keeps rendering for itself. */
+    fifo_busy = 1;
+    fifo_fill(FIFO_LEAD);
+    fifo_busy = 0;
+#endif
     pd->system->getButtonState(&cur, &pushed, &released);
     memset(&in, 0, sizeof in);
     in.held = (uint32_t)cur; in.pushed = (uint32_t)pushed; in.released = (uint32_t)released;

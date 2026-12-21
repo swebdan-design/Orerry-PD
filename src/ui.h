@@ -43,8 +43,8 @@ void ui_frame(const ui_input_t *in);
 void ui_menu(int item, int value);    /* 0 key, 1 scale, 2 view              */
 int  ui_menu_sync(int *key, int *scale, int *view);   /* 1 if the menu must show new values */
 void ui_pause(void);                  /* autosave the piece                  */
-int  ui_skip_boot(void);
-/* the audio callback's share of the core, % (-1 unknown): written by the platform */
-extern volatile int ui_audio_load, ui_audio_worst;              /* host tools: jump past the boot card */
+int  ui_skip_boot(void);              /* host tools: jump past the boot card */
+/* the sound engine's share of the core, % (-1 unknown), and audio gaps since boot: written by the platform */
+extern volatile int ui_audio_load, ui_audio_worst;
 
 #endif

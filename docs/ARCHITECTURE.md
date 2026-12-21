@@ -104,6 +104,10 @@ Build 3 was better on the device but still dropped out badly, at instruction cou
 * **SETTINGS shows the audio load** measured on the device: milliseconds spent in the callback against the audio made, from the SDK's millisecond clock (the device has no finer clock a game may read). Over two seconds the sum is a fair average; the worst block is coarse (a whole millisecond or none).
 * qemu: idle 11.7, two rings 20.7, full 35.3 M/s.
 
+## Build 7: audio rendered ahead
+
+Build 6's meter on the device, two rings and all nine generators: average load 44%, worst block 128%. The average fits; single blocks don't. So on the device the engine now renders into a 46 ms FIFO at the start of each update frame, and the audio callback only copies out of it: a slow block is absorbed by the buffer. When the update loop stops (the system menu) the callback renders the shortfall itself, as before. One core, so the callback (which preempts the update loop) never renders while the update loop is rendering. The Simulator calls back from its own thread, so there the callback still renders for itself. Cost: about 46 ms more latency from crank to sound. SETTINGS shows the load and the number of GAPS (callbacks the FIFO could not fill).
+
 ## CPU estimate without hardware (tools/arm_cost.py)
 
 The engine built with the SDK's device flags, run under qemu-arm with instruction tracing (ETCH CRANK's method), steady state per second of audio. Instructions are exact; cycles per instruction on the Playdate (code and data in SDRAM behind small caches) are not, so the share of the 168 MHz core is given at CPI 1.0 / 1.5 / 2.5.

@@ -1106,7 +1106,7 @@ static void settings_draw(void)
     }
     /* how hard the sound engine is working (the device's millisecond clock) */
     char a[48];
-    if (ui_audio_load >= 0) snprintf(a, sizeof a, "AUDIO LOAD %d%%   WORST BLOCK %d%%", ui_audio_load, ui_audio_worst);
+    if (ui_audio_load >= 0) snprintf(a, sizeof a, "AUDIO LOAD %d%%   GAPS %d", ui_audio_load, ui_audio_worst);
     else snprintf(a, sizeof a, "AUDIO LOAD: ON THE PLAYDATE ONLY");
     gfx_text_c(200, 204, F_MAIN, 1, C_LIGHT, a);
 }
