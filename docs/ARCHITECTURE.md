@@ -79,6 +79,14 @@ Playdate SDK **3.1.2** (Linux), `arm-none-eabi-gcc` 13.2.1. Built with `make`: `
 * **Album scenes are unchanged:** they script the first five generators (`ORR_SCENE_GENS`) and keep the new four off.
 * **Decided myself:** ROOT on by default (it only plays once rings make a chord); RAIN, SILT and SWELL off; level 7 of 10 = unity so every part can be lifted as well as lowered; GLIDE and OSC MIX moved from SETTINGS to SYNTH (as WAVE).
 
+## Build 3: the engine at 22.05 kHz (after build 2 failed on hardware)
+
+Build 2 played with glitches, distortion and dropouts on a real Playdate: the audio callback overran. Its own estimate had warned of this (full load 70% of the core at CPI 1.5, 117% at 2.5). Build 3:
+
+* **The whole engine runs at 22.05 kHz** and is upsampled 2x to 44.1 kHz on output (even samples direct, odd samples a four-point (-1, 9, 9, -1)/16 interpolation). ETCH CRANK does the same at 32.7 kHz. Everything is still sounded below 9.3 kHz (filter cutoffs are capped at 0.42 × the engine rate), which the Playdate's speaker cannot reproduce anyway. Per-sample constants designed at 44.1 kHz were rescaled; the microphone sample (recorded at 44.1 kHz) is stepped accordingly; the reverb keeps its half-length lines, now at the engine rate. The output has 1 dB more headroom for the interpolator's overshoot.
+* **The reverb runs a block at a time**, one comb or allpass across all 32 samples, so its state stays in registers; the master stage hoists its settings out of the loop.
+* **Result** (qemu, M instructions a second; % of core at CPI 1.0 / 1.5 / 2.5): idle 12.7 (8 / 11 / 19), two rings 23.1 (14 / 21 / 34), full load 40.2 (24 / 36 / 60). Build 2 was 24.1, 44.8 and 78.7.
+
 ## CPU estimate without hardware (tools/arm_cost.py)
 
 The engine built with the SDK's device flags, run under qemu-arm with instruction tracing (ETCH CRANK's method), steady state per second of audio. Instructions are exact; cycles per instruction on the Playdate (code and data in SDRAM behind small caches) are not, so the share of the 168 MHz core is given at CPI 1.0 / 1.5 / 2.5.

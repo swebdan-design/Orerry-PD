@@ -28,16 +28,15 @@ static inline float wrap01(float p) { return p - (float)(int)p; }
 /* ---- the shared space: buffers ---------------------------------------- */
 #define NCOMB 4
 #define NAP   2
-/* The reverb runs at half rate (22.05 kHz): the send is averaged in pairs,
- * the return interpolated back up.  Lengths are halved so the room keeps its
- * size and decay time; the damping coefficient is squared to keep its corner. */
+/* The reverb runs at the engine rate (22.05 kHz): lengths are half the
+ * 44.1 kHz design so the room keeps its size and decay time, and the damping
+ * coefficient is squared to keep its corner. */
 static const int comb_len[NCOMB] = { 778, 808, 745, 711 };
 static const int ap_len[NAP] = { 278, 220 };
 #define SPREAD 11
 static float comb_buf[2][NCOMB][820];
 static float ap_buf[2][NAP][300];
-static int   rv_ph;
-static float rv_in[2], rv_prev[2], rv_cur[2];
+
 static int   comb_pos[2][NCOMB], ap_pos[2][NAP];
 static float comb_lp[2][NCOMB];
 
@@ -59,8 +58,7 @@ void dsp_init(dsp_t *d)
     memset(comb_pos, 0, sizeof comb_pos);
     memset(ap_pos, 0, sizeof ap_pos);
     memset(comb_lp, 0, sizeof comb_lp);
-    rv_ph = 0;
-    memset(rv_in, 0, sizeof rv_in); memset(rv_prev, 0, sizeof rv_prev); memset(rv_cur, 0, sizeof rv_cur);
+
     memset(dly_buf, 0, sizeof dly_buf);
     dly_w = 0; dly_ph = 0; dly_lp[0] = dly_lp[1] = 0;
     lim_g = 1.0f;
@@ -205,7 +203,7 @@ static void voice_run(voice_t *v, float *L, float *R, float *SL, float *SR, int 
     float fa1 = 0, fa2 = 0, fa3 = 0;
     if (v->type == VT_DRONE || v->type == VT_PLUCK || v->type == VT_ACID || v->type == VT_ECHO ||
         v->type == VT_PIZZ || v->type == VT_PAD) {
-        float fc = orr_clampf(v->cut + v->fenv * v->fenv_amt, 30.0f, 12000.0f);
+        float fc = orr_clampf(v->cut + v->fenv * v->fenv_amt, 30.0f, 0.42f * ORR_SR);
         float w = fc * inv_sr * 0.5f;
         float g = sin01(w) / sin01(w + 0.25f);
         float k = 2.0f * (1.0f - 0.92f * v->res);
@@ -252,7 +250,7 @@ static void voice_run(voice_t *v, float *L, float *R, float *SL, float *SR, int 
                 float f = pos - (float)ip;
                 int j = ip + 1 >= v->sample_len ? 0 : ip + 1;
                 s1 = (v->sample[ip] + (v->sample[j] - v->sample[ip]) * f) * (1.0f / 32768.0f);
-                v->sample_pos += v->freq / v->sample_base_hz;
+                v->sample_pos += v->freq / v->sample_base_hz * ((float)ORR_MIC_SR / ORR_SR);
                 while (v->sample_pos >= (float)v->sample_len) v->sample_pos -= (float)v->sample_len;
                 s2 = s1;
             } else {
@@ -278,7 +276,7 @@ static void voice_run(voice_t *v, float *L, float *R, float *SL, float *SR, int 
             }
             /* state-variable low-pass (coefficients from the block start) */
             if (v->fenv_amt > 0) v->fenv *= v->fenv_dec;
-            v->cut += (v->cut_target - v->cut) * 0.002f;
+            v->cut += (v->cut_target - v->cut) * 0.004f;
             float a1 = fa1, a2 = fa2, a3 = fa3;
             float v3 = x - v->bp;
             float v1 = a1 * v->lp + a2 * v3;
@@ -327,98 +325,95 @@ void dsp_render(dsp_t *d, float *L, float *R, int n)
     }
 }
 
-static float rev_tick(int c, float x, float fb, float damp)
+/* the reverb for a whole block, one comb or allpass at a time, so each
+ * delay line's position and state stay in registers */
+static void rev_block(int c, const float *x, float *out, int n, float fb, float damp)
 {
-    float acc = 0;
+    for (int i = 0; i < n; i++) out[i] = 0.0f;
     for (int k = 0; k < NCOMB; k++) {
         int len = comb_len[k] + (c ? SPREAD : 0);
         float *b = comb_buf[c][k];
         int p = comb_pos[c][k];
-        float y = b[p];
-        comb_lp[c][k] = y * (1.0f - damp) + comb_lp[c][k] * damp;
-        b[p] = x + comb_lp[c][k] * fb;
-        if (++p >= len) p = 0;
-        comb_pos[c][k] = p;
-        acc += y;
+        float lp = comb_lp[c][k];
+        for (int i = 0; i < n; i++) {
+            float y = b[p];
+            lp = y * (1.0f - damp) + lp * damp;
+            b[p] = x[i] + lp * fb;
+            if (++p >= len) p = 0;
+            out[i] += y;
+        }
+        comb_pos[c][k] = p; comb_lp[c][k] = lp;
     }
     for (int k = 0; k < NAP; k++) {
         int len = ap_len[k] + (c ? SPREAD : 0);
         float *b = ap_buf[c][k];
         int p = ap_pos[c][k];
-        float bo = b[p];
-        float y = -acc + bo;
-        b[p] = acc + bo * 0.5f;
-        if (++p >= len) p = 0;
+        for (int i = 0; i < n; i++) {
+            float bo = b[p];
+            float a = out[i];
+            b[p] = a + bo * 0.5f;
+            out[i] = bo - a;
+            if (++p >= len) p = 0;
+        }
         ap_pos[c][k] = p;
-        acc = y;
     }
-    return acc;
 }
 
 void dsp_master(dsp_t *d, const float *L, const float *R,
                 int16_t *outL, int16_t *outR, int n)
 {
-    float fb = d->rev_fb, damp = d->rev_damp * d->rev_damp;   /* half rate */
+    static float rx[2][ORR_BLOCK], rw[2][ORR_BLOCK], dl[2][ORR_BLOCK];
+    float fb = d->rev_fb, damp = d->rev_damp * d->rev_damp;   /* 22.05 kHz */
     int dly_len = (int)(orr_clampf(d->dly_time_s, 0.05f, 1.95f) * ORR_SR);
-    float spk_k = 1.0f - expf(-ORR_TAU * 120.0f / ORR_SR);
+    float dsend = d->dly_send, dfb = d->dly_fb, wobd = d->wobble * ORR_SR;
+    if (n > ORR_BLOCK) n = ORR_BLOCK;
+    /* 1. the tape delay, and the reverb's input */
     for (int i = 0; i < n; i++) {
-        float in[2] = { sendL[i], sendR[i] };
-        float wet[2];
-        /* tape delay with a gentle wobble, feeding the reverb */
         dly_ph += 0.3f / ORR_SR; if (dly_ph >= 1.0f) dly_ph -= 1.0f;
-        float wob = d->wobble * ORR_SR * sin01(dly_ph);
-        float rd = (float)dly_w - (float)dly_len - wob;
-        while (rd < 0) rd += DLY_MAX;
+        float rd = (float)dly_w - (float)dly_len - wobd * sin01(dly_ph);
+        if (rd < 0) rd += DLY_MAX;
+        if (rd < 0) rd += DLY_MAX;
         int r0 = (int)rd; float rf = rd - (float)r0;
         int r1 = r0 + 1 >= DLY_MAX ? 0 : r0 + 1;
-        float dout[2];
-        for (int c = 0; c < 2; c++) {
-            float y = dly_buf[c][r0] + (dly_buf[c][r1] - dly_buf[c][r0]) * rf;
-            dly_lp[c] += (y - dly_lp[c]) * 0.35f;     /* tape darkening */
-            dout[c] = dly_lp[c];
-        }
-        for (int c = 0; c < 2; c++)
-            dly_buf[c][dly_w] = in[c] * d->dly_send + dout[1 - c] * d->dly_fb;   /* ping-pong */
+        float y0 = dly_buf[0][r0] + (dly_buf[0][r1] - dly_buf[0][r0]) * rf;
+        float y1 = dly_buf[1][r0] + (dly_buf[1][r1] - dly_buf[1][r0]) * rf;
+        dly_lp[0] += (y0 - dly_lp[0]) * 0.58f;      /* tape darkening (0.35 at 44.1 kHz) */
+        dly_lp[1] += (y1 - dly_lp[1]) * 0.58f;
+        dly_buf[0][dly_w] = sendL[i] * dsend + dly_lp[1] * dfb;   /* ping-pong */
+        dly_buf[1][dly_w] = sendR[i] * dsend + dly_lp[0] * dfb;
         if (++dly_w >= DLY_MAX) dly_w = 0;
-        rv_ph ^= 1;
+        dl[0][i] = dly_lp[0]; dl[1][i] = dly_lp[1];
+        rx[0][i] = (sendL[i] + dly_lp[0] * 0.7f) * 0.18f;
+        rx[1][i] = (sendR[i] + dly_lp[1] * 0.7f) * 0.18f;
+    }
+    /* 2. the reverb, a block at a time */
+    rev_block(0, rx[0], rw[0], n, fb, damp);
+    rev_block(1, rx[1], rw[1], n, fb, damp);
+    /* 3. the master stage */
+    float spk_k = 1.0f - expf(-ORR_TAU * 120.0f / ORR_SR);
+    float spk = 0.7f * d->speaker, mas = d->master, tone = d->tone, drive = d->drive, rmix = d->rev_mix;
+    float dk = 1.0f + 3.0f * drive, dg = 1.0f + 0.5f * drive;
+    for (int i = 0; i < n; i++) {
+        float o[2] = { L[i] + rw[0][i] * rmix + dl[0][i] * 0.35f, R[i] + rw[1][i] * rmix + dl[1][i] * 0.35f };
         for (int c = 0; c < 2; c++) {
-            float x = (in[c] + dout[c] * 0.7f) * 0.18f;
-            float r;
-            if (rv_ph) { rv_in[c] = x; r = 0.5f * (rv_prev[c] + rv_cur[c]); }
-            else {
-                rv_prev[c] = rv_cur[c];
-                rv_cur[c] = rev_tick(c, 0.5f * (rv_in[c] + x), fb, damp);
-                r = rv_prev[c];
-            }
-            wet[c] = r * d->rev_mix + dout[c] * 0.35f;
-        }
-        float o[2] = { L[i] + wet[0], R[i] + wet[1] };
-        for (int c = 0; c < 2; c++) {
-            /* DC blocker */
-            float y = o[c] - dc_x[c] + 0.9995f * dc_y[c];
-            dc_x[c] = o[c]; dc_y[c] = y; o[c] = y;
-            /* speaker profile: cut the deepest drone below about 120 Hz */
-            spk_lp[c] += (o[c] - spk_lp[c]) * spk_k;
-            o[c] -= spk_lp[c] * 0.7f * d->speaker;
-            o[c] *= d->master;
-            /* TONE: a gentle master low-pass; DRIVE: warm saturation */
-            tone_lp[c] += (o[c] - tone_lp[c]) * d->tone;
-            o[c] = tone_lp[c];
-            if (d->drive > 0.0f) {
-                float k = 1.0f + 3.0f * d->drive;
-                o[c] = o[c] * k / (1.0f + fabsf(o[c]) * k) * (1.0f + 0.5f * d->drive);
-            }
+            float y = o[c] - dc_x[c] + 0.999f * dc_y[c];          /* DC blocker */
+            dc_x[c] = o[c]; dc_y[c] = y;
+            spk_lp[c] += (y - spk_lp[c]) * spk_k;                 /* speaker: less below ~120 Hz */
+            y = (y - spk_lp[c] * spk) * mas;
+            if (tone < 1.0f) { tone_lp[c] += (y - tone_lp[c]) * tone; y = tone_lp[c]; }   /* TONE */
+            if (drive > 0.0f) y = y * dk / (1.0f + fabsf(y) * dk) * dg;                  /* DRIVE */
+            o[c] = y;
         }
         /* soft limiter: fast attack, slow release, then a gentle clip */
-        float pk = fabsf(o[0]) > fabsf(o[1]) ? fabsf(o[0]) : fabsf(o[1]);
-        float want = pk * lim_g > 0.8f ? 0.8f / pk : 1.0f;
-        if (want < lim_g) lim_g = want;
-        else lim_g += (1.0f - lim_g) * 0.00003f;
+        float a0 = fabsf(o[0]), a1 = fabsf(o[1]);
+        float pk = a0 > a1 ? a0 : a1;
+        if (pk * lim_g > 0.8f) lim_g = 0.8f / pk;
+        else lim_g += (1.0f - lim_g) * 0.00006f;
         for (int c = 0; c < 2; c++) {
             float x = o[c] * lim_g;
             x = x / (1.0f + fabsf(x) * 0.25f) * 1.25f;   /* soft knee, ~unity small */
             x = orr_clampf(x, -1.0f, 1.0f);
-            int16_t s = (int16_t)(x * 32000.0f);
+            int16_t s = (int16_t)(x * 28500.0f);   /* -1 dB: room for the 2x upsampler's overshoot */
             if (c == 0) outL[i] = s; else if (outR) outR[i] = s;
         }
     }

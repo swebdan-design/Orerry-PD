@@ -1032,7 +1032,7 @@ void music_init(music_t *m, uint32_t seed)
     m->live_layer = 0;
     m->scene = -1;
     m->end_fade = 1.0f;
-    m->frame_left = ORR_FRAME_SAMPLES;
+    m->frame_left = ORR_ENG_FRAME;
     m->s16_left = 0;
     m->dsp.dly_time_s = m->dly_beats * 60.0f / (float)m->bpm;
     for (int i = 0; i < ORR_RINGS; i++) m->ring[i].ch.deg = -1;
@@ -1041,10 +1041,11 @@ void music_init(music_t *m, uint32_t seed)
 }
 
 static float bufL[ORR_BLOCK], bufR[ORR_BLOCK];
+static int16_t engL[ORR_BLOCK], engR[ORR_BLOCK];
 
-void music_render(music_t *m, int16_t *L, int16_t *R, int n)
+/* the engine at ORR_SR, n engine samples into int16 L/R */
+static void engine_render(music_t *m, int16_t *L, int16_t *R, int n)
 {
-    while (m->qt != m->qh) { do_cmd(m, &m->q[m->qt % CMDQ]); m->qt++; }
     int done = 0;
     while (done < n) {
         int len = n - done;
@@ -1061,10 +1062,47 @@ void music_render(music_t *m, int16_t *L, int16_t *R, int n)
         memset(bufL, 0, sizeof(float) * (size_t)len);
         memset(bufR, 0, sizeof(float) * (size_t)len);
         dsp_render(&m->dsp, bufL, bufR, len);
-        dsp_master(&m->dsp, bufL, bufR, L + done, R ? R + done : NULL, len);
+        dsp_master(&m->dsp, bufL, bufR, L + done, R + done, len);
         done += len;
         m->frame_left -= len;
         m->s16_left -= (float)len;
-        if (m->frame_left <= 0) { m->frame_left += ORR_FRAME_SAMPLES; control_frame(m); }
+        if (m->frame_left <= 0) { m->frame_left += ORR_ENG_FRAME; control_frame(m); }
+    }
+}
+
+/* 2x upsampling to 44.1 kHz: even outputs are engine samples, odd ones a
+ * four-point (-1, 9, 9, -1)/16 interpolation, two engine samples late. */
+static float up_h[2][4];
+static int   up_pend;
+static int16_t up_odd[2];
+
+static int16_t clip16(float x) { return (int16_t)(x > 32767.0f ? 32767 : (x < -32768.0f ? -32768 : (int)x)); }
+
+void music_render(music_t *m, int16_t *L, int16_t *R, int n)
+{
+    while (m->qt != m->qh) { do_cmd(m, &m->q[m->qt % CMDQ]); m->qt++; }
+    int done = 0;
+    if (up_pend && n > 0) {
+        L[0] = up_odd[0]; if (R) R[0] = up_odd[1];
+        up_pend = 0; done = 1;
+    }
+    while (done < n) {
+        int k = (n - done + 1) / 2;
+        if (k > ORR_BLOCK) k = ORR_BLOCK;
+        engine_render(m, engL, engR, k);
+        for (int i = 0; i < k; i++) {
+            int16_t ev[2], od[2];
+            for (int c = 0; c < 2; c++) {
+                float *h = up_h[c];
+                h[0] = h[1]; h[1] = h[2]; h[2] = h[3];
+                h[3] = (float)(c ? engR[i] : engL[i]);
+                ev[c] = (int16_t)h[1];
+                od[c] = clip16((9.0f * (h[1] + h[2]) - h[0] - h[3]) * 0.0625f);
+            }
+            L[done] = ev[0]; if (R) R[done] = ev[1];
+            done++;
+            if (done < n) { L[done] = od[0]; if (R) R[done] = od[1]; done++; }
+            else { up_odd[0] = od[0]; up_odd[1] = od[1]; up_pend = 1; }
+        }
     }
 }

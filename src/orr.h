@@ -14,9 +14,14 @@
 #define ORR_VERSION     "1.0"
 #define ORR_MAKER       "Synth Centric"
 
-#define ORR_SR          44100
+/* The engine renders at 22.05 kHz and is upsampled 2x to the Playdate's
+ * 44.1 kHz on output: half the work per second (see docs/ARCHITECTURE.md). */
+#define ORR_SR          22050                  /* engine rate             */
+#define ORR_OUT_SR      44100                  /* output rate             */
+#define ORR_MIC_SR      44100                  /* microphone rate         */
 #define ORR_FPS         30
-#define ORR_FRAME_SAMPLES (ORR_SR / ORR_FPS)   /* 1470: one control frame */
+#define ORR_FRAME_SAMPLES (ORR_OUT_SR / ORR_FPS) /* 1470 output samples a frame */
+#define ORR_ENG_FRAME   (ORR_SR / ORR_FPS)     /* 735 engine samples a frame */
 #define ORR_BLOCK       32                     /* samples per DSP block   */
 
 #define ORR_RINGS       4

@@ -2,7 +2,7 @@
  * ORRERY -- by Synth Centric
  * The engine: the live voice, the four rings, the five generators, album
  * scenes and endings.  It runs entirely inside the audio callback (host:
- * inside the render loop), driven by a control frame every 1470 samples
+ * inside the render loop), driven by a control frame every 735 engine samples
  * (30 a second) and a sixteenth-note clock for the generators.
  *
  * The update loop talks to it only through:

@@ -68,7 +68,7 @@ static void wav_close(void)
     uint32_t bytes = (uint32_t)wav_n * 4;
     fseek(wav, 0, SEEK_SET);
     fwrite("RIFF", 1, 4, wav); w32(wav, 36 + bytes); fwrite("WAVEfmt ", 1, 8, wav);
-    w32(wav, 16); w16(wav, 1); w16(wav, 2); w32(wav, ORR_SR); w32(wav, ORR_SR * 4);
+    w32(wav, 16); w16(wav, 1); w16(wav, 2); w32(wav, ORR_OUT_SR); w32(wav, ORR_OUT_SR * 4);
     w16(wav, 4); w16(wav, 16); fwrite("data", 1, 4, wav); w32(wav, bytes);
     fclose(wav); wav = NULL;
 }
