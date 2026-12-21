@@ -28,11 +28,16 @@ static inline float wrap01(float p) { return p - (float)(int)p; }
 /* ---- the shared space: buffers ---------------------------------------- */
 #define NCOMB 4
 #define NAP   2
-static const int comb_len[NCOMB] = { 1557, 1617, 1491, 1422 };
-static const int ap_len[NAP] = { 556, 441 };
-#define SPREAD 23
-static float comb_buf[2][NCOMB][1640];
-static float ap_buf[2][NAP][600];
+/* The reverb runs at half rate (22.05 kHz): the send is averaged in pairs,
+ * the return interpolated back up.  Lengths are halved so the room keeps its
+ * size and decay time; the damping coefficient is squared to keep its corner. */
+static const int comb_len[NCOMB] = { 778, 808, 745, 711 };
+static const int ap_len[NAP] = { 278, 220 };
+#define SPREAD 11
+static float comb_buf[2][NCOMB][820];
+static float ap_buf[2][NAP][300];
+static int   rv_ph;
+static float rv_in[2], rv_prev[2], rv_cur[2];
 static int   comb_pos[2][NCOMB], ap_pos[2][NAP];
 static float comb_lp[2][NCOMB];
 
@@ -54,6 +59,8 @@ void dsp_init(dsp_t *d)
     memset(comb_pos, 0, sizeof comb_pos);
     memset(ap_pos, 0, sizeof ap_pos);
     memset(comb_lp, 0, sizeof comb_lp);
+    rv_ph = 0;
+    memset(rv_in, 0, sizeof rv_in); memset(rv_prev, 0, sizeof rv_prev); memset(rv_cur, 0, sizeof rv_cur);
     memset(dly_buf, 0, sizeof dly_buf);
     dly_w = 0; dly_ph = 0; dly_lp[0] = dly_lp[1] = 0;
     lim_g = 1.0f;
@@ -320,10 +327,38 @@ void dsp_render(dsp_t *d, float *L, float *R, int n)
     }
 }
 
+static float rev_tick(int c, float x, float fb, float damp)
+{
+    float acc = 0;
+    for (int k = 0; k < NCOMB; k++) {
+        int len = comb_len[k] + (c ? SPREAD : 0);
+        float *b = comb_buf[c][k];
+        int p = comb_pos[c][k];
+        float y = b[p];
+        comb_lp[c][k] = y * (1.0f - damp) + comb_lp[c][k] * damp;
+        b[p] = x + comb_lp[c][k] * fb;
+        if (++p >= len) p = 0;
+        comb_pos[c][k] = p;
+        acc += y;
+    }
+    for (int k = 0; k < NAP; k++) {
+        int len = ap_len[k] + (c ? SPREAD : 0);
+        float *b = ap_buf[c][k];
+        int p = ap_pos[c][k];
+        float bo = b[p];
+        float y = -acc + bo;
+        b[p] = acc + bo * 0.5f;
+        if (++p >= len) p = 0;
+        ap_pos[c][k] = p;
+        acc = y;
+    }
+    return acc;
+}
+
 void dsp_master(dsp_t *d, const float *L, const float *R,
                 int16_t *outL, int16_t *outR, int n)
 {
-    float fb = d->rev_fb, damp = d->rev_damp;
+    float fb = d->rev_fb, damp = d->rev_damp * d->rev_damp;   /* half rate */
     int dly_len = (int)(orr_clampf(d->dly_time_s, 0.05f, 1.95f) * ORR_SR);
     float spk_k = 1.0f - expf(-ORR_TAU * 120.0f / ORR_SR);
     for (int i = 0; i < n; i++) {
@@ -345,32 +380,17 @@ void dsp_master(dsp_t *d, const float *L, const float *R,
         for (int c = 0; c < 2; c++)
             dly_buf[c][dly_w] = in[c] * d->dly_send + dout[1 - c] * d->dly_fb;   /* ping-pong */
         if (++dly_w >= DLY_MAX) dly_w = 0;
+        rv_ph ^= 1;
         for (int c = 0; c < 2; c++) {
             float x = (in[c] + dout[c] * 0.7f) * 0.18f;
-            float acc = 0;
-            for (int k = 0; k < NCOMB; k++) {
-                int len = comb_len[k] + (c ? SPREAD : 0);
-                float *b = comb_buf[c][k];
-                int p = comb_pos[c][k];
-                float y = b[p];
-                comb_lp[c][k] = y * (1.0f - damp) + comb_lp[c][k] * damp;
-                b[p] = x + comb_lp[c][k] * fb;
-                if (++p >= len) p = 0;
-                comb_pos[c][k] = p;
-                acc += y;
+            float r;
+            if (rv_ph) { rv_in[c] = x; r = 0.5f * (rv_prev[c] + rv_cur[c]); }
+            else {
+                rv_prev[c] = rv_cur[c];
+                rv_cur[c] = rev_tick(c, 0.5f * (rv_in[c] + x), fb, damp);
+                r = rv_prev[c];
             }
-            for (int k = 0; k < NAP; k++) {
-                int len = ap_len[k] + (c ? SPREAD : 0);
-                float *b = ap_buf[c][k];
-                int p = ap_pos[c][k];
-                float bo = b[p];
-                float y = -acc + bo;
-                b[p] = acc + bo * 0.5f;
-                if (++p >= len) p = 0;
-                ap_pos[c][k] = p;
-                acc = y;
-            }
-            wet[c] = acc * d->rev_mix + dout[c] * 0.35f;
+            wet[c] = r * d->rev_mix + dout[c] * 0.35f;
         }
         float o[2] = { L[i] + wet[0], R[i] + wet[1] };
         for (int c = 0; c < 2; c++) {

@@ -90,12 +90,16 @@ def quit_sim(p):
         time.sleep(0.25)
     p.terminate(); return False
 
-rec = None
+rec = arec = None
 if VIDEO:
+    # picture and sound in separate processes (one ffmpeg reading both lets the
+    # sound input hold up frame grabs), losslessly and cheaply now, compressed after
+    arec = subprocess.Popen(["parec", "-d", "rec.monitor", "--format=s16le", "--rate=44100", "--channels=2",
+                             "--latency-msec=20", os.path.join(OUT, "raw.pcm")])
     rec = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "x11grab", "-framerate", "30",
-                            "-video_size", "482x706", "-i", ":99+399,97", "-f", "pulse", "-i", "rec.monitor",
-                            "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac",
-                            os.path.join(OUT, "orrery_sim.mp4")], stdin=subprocess.PIPE)
+                            "-video_size", "482x706", "-i", ":99+399,97",
+                            "-c:v", "libx264", "-preset", "ultrafast", "-qp", "0",
+                            os.path.join(OUT, "raw.mkv")], stdin=subprocess.PIPE)
 
 sim = launch(); log("launch")
 shot("01_boot"); time.sleep(2.5); shot("02_title")
@@ -142,5 +146,12 @@ time.sleep(2)
 sim = launch(); log("relaunch"); time.sleep(2.5); shot("11_title_resume")
 tap("A", 2.0); shot("12_resumed"); time.sleep(4)
 quit_sim(sim)
-if rec: rec.stdin.write(b"q"); rec.stdin.flush(); rec.wait(20)
+if rec:
+    rec.stdin.write(b"q"); rec.stdin.flush(); rec.wait(60)
+    arec.terminate(); arec.wait(10)
+    sh("ffmpeg", "-y", "-loglevel", "error", "-i", os.path.join(OUT, "raw.mkv"),
+       "-f", "s16le", "-ar", "44100", "-ac", "2", "-i", os.path.join(OUT, "raw.pcm"),
+       "-map", "0:v", "-map", "1:a", "-shortest", "-c:v", "libx264", "-preset", "slow", "-crf", "18",
+       "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", os.path.join(OUT, "orrery_sim.mp4"))
+    os.remove(os.path.join(OUT, "raw.mkv")); os.remove(os.path.join(OUT, "raw.pcm"))
 log("done")

@@ -85,11 +85,11 @@ The engine built with the SDK's device flags, run under qemu-arm with instructio
 
 | Load | M instr/s | % of core |
 |------|-----------|-----------|
-| idle (MOTE, ECHO, ROOT, no rings) | 28.5 | 17 / 25 / 42 |
-| two rings | 49.2 | 29 / 44 / 73 |
-| full: four rings, all nine generators at 10, crank turning | 83.1 | 49 / 74 / 124 |
+| idle (MOTE, ECHO, ROOT, no rings) | 24.1 | 14 / 21 / 36 |
+| two rings | 44.8 | 27 / 40 / 67 |
+| full: four rings, all nine generators at 10, crank turning | 78.7 | 47 / 70 / 117 |
 
-The reverb and delay (`dsp_master`) are a fixed 24.9 M/s; the rest is voices. Two savings that leave the sound unchanged took full load from 101 to 83 M/s: filter coefficients once per 32-sample block instead of every sample, and the square wave built from two saws (three BLEPs per oscillator, not four). At a plausible CPI of 1.5, full load is over the brief's 60% line; the phase-4 savings (half-rate reverb, three combs, fewer generator voices) are next, to be confirmed by the device meter.
+With the half-rate reverb (phase-4 saving 1, applied at Synth Centric's request): the send is averaged in pairs and the comb/allpass network runs at 22.05 kHz with halved lengths (same room size and decay), its damping coefficient squared to keep the corner, and the return linearly interpolated back to 44.1 kHz. That took `dsp_master` from 24.9 to 20.5 M/s. Before it, the reverb and delay were a fixed 24.9 M/s; the rest is voices. Two savings that leave the sound unchanged took full load from 101 to 83 M/s: filter coefficients once per 32-sample block instead of every sample, and the square wave built from two saws (three BLEPs per oscillator, not four). At a plausible CPI of 1.5, full load is over the brief's 60% line; the phase-4 savings (half-rate reverb, three combs, fewer generator voices) are next, to be confirmed by the device meter.
 
 ## Measured on the host
 
