@@ -56,11 +56,25 @@ typedef struct {
     int16_t  sample[ORR_SAMPLE_LEN];
 } piece_ring_t;
 
+/* SILT's pond: lilies on a grid; two stones send ripples, and a lily plays
+ * as a ripple reaches it */
+#define POND_W 10
+#define POND_H 5
+#define POND_CW 40                  /* cell size in screen pixels        */
+#define POND_CH 20
+#define POND_RIPPLES 6
+enum { LILY_NONE, LILY_BELL, LILY_PLUCK, LILY_BASS, LILY_CLICK, LILY_TYPES };
+#define STONE_A_C 2
+#define STONE_B_C 7
+#define STONE_R   2
+extern const uint8_t pond_garden[POND_H][POND_W];
+
 typedef struct {
     uint8_t key, scale, bpm;
     int8_t  octave;
     uint8_t gen_on[ORR_GENS], gen_dens[ORR_GENS];
     uint8_t glide_ms, osc_mix;      /* 0..200, 0..100 (saw %)          */
+    uint8_t pond[POND_H][POND_W];   /* LILY_*                          */
     piece_ring_t ring[ORR_RINGS];
 } piece_t;
 
@@ -83,7 +97,8 @@ enum {
     CMD_STAGE_OUT,  /* copy the piece into stage, then set stage_ready   */
     CMD_STAGE_IN,   /* replace the piece with stage                      */
     CMD_CLEAR,      /* empty the piece                                   */
-    CMD_PARAM       /* a = P_..., b = value                              */
+    CMD_PARAM,      /* a = P_..., b = value                              */
+    CMD_POND        /* a = column, b = row, c = LILY_*                   */
 };
 
 typedef struct { uint8_t cmd; int16_t a, b, c; float f, g; } cmd_t;
@@ -111,6 +126,9 @@ typedef struct {
     float   drift_level;
     uint8_t active_voices;
     uint32_t frame;
+    uint8_t pond[POND_H][POND_W];
+    uint8_t pond_flash[POND_H][POND_W];   /* frames left of a lily's glow */
+    float   ripple_x[POND_RIPPLES], ripple_y[POND_RIPPLES], ripple_r[POND_RIPPLES];   /* r < 0: none */
 } view_t;
 
 /* a note event for the screen's particles */

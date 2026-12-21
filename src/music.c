@@ -14,7 +14,7 @@ const uint8_t param_max[NPARAM]     = { 10, 10, 10, 10, 10, 10, 10, 20,
     10, 10, 10, 5, 10, 10, 10, 10,                   /* REV SPACE DLY TIME FB WOB TONE DRIVE */
     4, 4, 4, 4, 4, 4, 4, 4, 4,                       /* register, per generator */
     10, 10, 10, 10, 10, 10, 10, 10, 10,              /* note length */
-    10, 3, 10, 10, 7, 4, 10, 10, 3 };                /* own: WANDER PATTERN ACID WAIT PULSES PATTERN GUSTS BUBBLES VOICES */
+    10, 3, 10, 10, 7, 4, 10, 10, 3 };                /* own: WANDER PATTERN ACID WAIT PULSES PATTERN GUSTS SPEED VOICES */
 const uint8_t param_default[NPARAM] = { 7, 2, 0, 4, 5, 0, 0, 0,
     7, 7,  7, 7, 7, 7, 7, 7, 7, 7, 7,
     5, 6, 5, 2, 5, 3, 10, 0,
@@ -94,6 +94,8 @@ struct music {
     int   root_midi;
     float rain_ph;
     int   silt_burst, silt_wait, silt_note;
+    uint8_t pond[POND_H][POND_W], pond_flash[POND_H][POND_W];
+    float rip_x[POND_RIPPLES], rip_y[POND_RIPPLES], rip_r[POND_RIPPLES];
     /* SYNTH */
     float detune_ratio, sub_lvl, res, bright, attack_s, vib, fb_base;
     /* echo */
@@ -535,31 +537,72 @@ static void gen_rain(music_t *m)
     ev_push(m, GEN_RAIN, orr_randn(&m->rng, ORR_RINGS), midi % 12, (int)(vel * 900));
 }
 
-/* SILT: a pond.  Now and then something stirs the silt and a few bubbles
- * rise, each a little higher; sometimes the surface rings. */
+/* SILT: a little music pond.  Lilies sit on a grid; stones A and B drop a
+ * ripple in time with the tempo (how often: DENSITY), and each lily plays
+ * its note as the ripple's edge reaches it.  A lily's pitch rises to the
+ * right and up the pond; its type is its sound. */
+const uint8_t pond_garden[POND_H][POND_W] = {
+    { 1, 0, 0, 0, 1, 0, 0, 0, 0, 1 },
+    { 0, 0, 0, 2, 0, 0, 0, 0, 2, 0 },
+    { 0, 0, 0, 0, 0, 2, 0, 0, 0, 0 },
+    { 2, 0, 0, 0, 4, 0, 2, 0, 0, 0 },
+    { 0, 3, 0, 0, 0, 3, 0, 0, 0, 4 },
+};
+
+static float pond_px(int c) { return (float)(POND_CW / 2 + c * POND_CW); }
+static float pond_py(int r) { return (float)(POND_CH / 2 + r * POND_CH); }
+
+static void pond_drop(music_t *m, int c, int r)
+{
+    int k = 0;
+    for (int i = 1; i < POND_RIPPLES; i++) if (m->rip_r[i] < 0 || m->rip_r[i] > m->rip_r[k]) { k = i; if (m->rip_r[i] < 0) break; }
+    m->rip_x[k] = pond_px(c); m->rip_y[k] = pond_py(r); m->rip_r[k] = 0.0f;
+}
+
+static void pond_lily(music_t *m, int c, int r)
+{
+    static const int base[LILY_TYPES] = { 0, 72, 60, 36, 84 };
+    static const int type[LILY_TYPES] = { 0, VT_BELL, VT_PLUCK, VT_BASS, VT_PIZZ };
+    static const float vel[LILY_TYPES] = { 0, 0.11f, 0.10f, 0.17f, 0.06f };
+    int t = m->pond[r][c];
+    if (!t) return;
+    int midi = harm_step(m->key, m->scale, harm_snap(m->key, m->scale, base[t]),
+                         c / 2 + (POND_H - 1 - r));
+    float pan = ((float)c / (POND_W - 1) - 0.5f) * 1.2f;
+    voice_t *v = gnote(m, GEN_SILT, type[t], midi, vel[t], pan);
+    if (t == LILY_CLICK) v->env_rel = powf(v->env_rel, 4.0f);     /* a tick, not a note */
+    m->pond_flash[r][c] = 12;
+    ev_push(m, GEN_SILT, -1, midi % 12, 80);
+}
+
+/* on the sixteenth: the stones drop their ripples */
+static void silt_sixteenth(music_t *m)
+{
+    if (!m->gen_on[GEN_SILT] || m->gen_dens[GEN_SILT] == 0 || m->end_fade <= 0.0f) return;
+    static const uint8_t period[11] = { 0, 64, 48, 32, 32, 24, 16, 16, 12, 8, 8 };
+    int per = period[m->gen_dens[GEN_SILT]];
+    int t = (int)(m->tick16 % (uint32_t)per);
+    if (t == 0) pond_drop(m, STONE_A_C, STONE_R);
+    else if (t == per / 2) pond_drop(m, STONE_B_C, STONE_R);
+}
+
+/* on the control frame: the ripples spread */
 static void gen_silt(music_t *m)
 {
-    float eff = eff_density(m, GEN_SILT);
-    if (eff <= 0) { m->silt_burst = 0; return; }
-    if (m->silt_burst > 0) {
-        if (--m->silt_wait > 0) return;
-        m->silt_note = harm_step(m->key, m->scale, m->silt_note, 1 + orr_randn(&m->rng, 2));
-        float vel = 0.07f + orr_randf(&m->rng) * 0.05f;
-        gnote(m, GEN_SILT, VT_BUBBLE, m->silt_note, vel, (orr_randf(&m->rng) - 0.5f) * 1.0f);
-        ev_push(m, GEN_SILT, nearest_ring(m), m->silt_note % 12, 80);
-        m->silt_wait = 2 + orr_randn(&m->rng, 6);
-        if (--m->silt_burst == 0 && orr_randf(&m->rng) < 0.35f) {
-            int pc = chord_pc(m);
-            int midi = harm_snap(m->key, m->scale, 48 + pc);
-            gnote(m, GEN_SILT, VT_BELL, midi, 0.05f, 0.0f);
+    float speed = 1.5f + 0.5f * (float)m->gen_x[GEN_SILT];     /* SPEED: pixels a frame */
+    for (int r = 0; r < POND_H; r++) for (int c = 0; c < POND_W; c++) if (m->pond_flash[r][c]) m->pond_flash[r][c]--;
+    for (int i = 0; i < POND_RIPPLES; i++) {
+        if (m->rip_r[i] < 0) continue;
+        float r0 = m->rip_r[i], r1 = r0 + speed;
+        m->rip_r[i] = r1;
+        for (int r = 0; r < POND_H; r++) for (int c = 0; c < POND_W; c++) {
+            if (!m->pond[r][c]) continue;
+            float dx = pond_px(c) - m->rip_x[i], dy = pond_py(r) - m->rip_y[i];
+            float d2 = dx * dx + dy * dy;
+            if (d2 > r0 * r0 && d2 <= r1 * r1) pond_lily(m, c, r);
         }
-        return;
+        if (r1 > 420.0f) m->rip_r[i] = -1.0f;
     }
-    if (orr_randf(&m->rng) >= eff * 0.007f) return;
-    int bx = m->gen_x[GEN_SILT];                          /* BUBBLES: how many rise at once */
-    m->silt_burst = 1 + bx / 3 + orr_randn(&m->rng, bx / 2 + 2);
-    m->silt_wait = 1;
-    m->silt_note = harm_snap(m->key, m->scale, 55 + orr_randn(&m->rng, 12));
 }
 
 /* SWELL: a slow pad that breathes in a chord tone every two bars */
@@ -828,6 +871,7 @@ static void stage_out(music_t *m)
     memcpy(p->gen_dens, m->gen_dens, ORR_GENS);
     p->glide_ms = (uint8_t)(m->glide_s * 1000.0f + 0.5f);
     p->osc_mix = (uint8_t)(m->osc_mix * 100.0f + 0.5f);
+    memcpy(p->pond, m->pond, sizeof p->pond);
     for (int i = 0; i < ORR_RINGS; i++) {
         ring_t *r = &m->ring[i];
         piece_ring_t *pr = &p->ring[i];
@@ -851,6 +895,7 @@ static void stage_in(music_t *m)
     m->octave = p->octave;
     memcpy(m->gen_on, p->gen_on, ORR_GENS);
     memcpy(m->gen_dens, p->gen_dens, ORR_GENS);
+    memcpy(m->pond, p->pond, sizeof m->pond);
     m->dsp.dly_time_s = m->dly_beats * 60.0f / (float)m->bpm;
     for (int i = 0; i < ORR_RINGS; i++) {
         piece_ring_t *pr = &p->ring[i];
@@ -906,6 +951,12 @@ static void param_set(music_t *m, int id, int val)
 /* ---- commands ------------------------------------------------------------------------ */
 static void do_cmd(music_t *m, const cmd_t *c)
 {
+    if (c->cmd == CMD_POND) {
+        if (c->a >= 0 && c->a < POND_W && c->b >= 0 && c->b < POND_H && c->c >= 0 && c->c < LILY_TYPES &&
+            !(c->b == STONE_R && (c->a == STONE_A_C || c->a == STONE_B_C)))
+            m->pond[c->b][c->a] = (uint8_t)c->c;
+        return;
+    }
     switch (c->cmd) {
     case CMD_INPUT:
         m->crank_acc += c->f;
@@ -1031,6 +1082,9 @@ static void control_frame(music_t *m)
     v->scene = (int8_t)m->scene;
     v->scene_secs = m->scene_t;
     v->album = (uint8_t)m->album;
+    memcpy(v->pond, m->pond, sizeof v->pond);
+    memcpy(v->pond_flash, m->pond_flash, sizeof v->pond_flash);
+    for (int i = 0; i < POND_RIPPLES; i++) { v->ripple_x[i] = m->rip_x[i]; v->ripple_y[i] = m->rip_y[i]; v->ripple_r[i] = m->rip_r[i]; }
     m->drift_level *= 0.9f;
     v->drift_level = m->drift_level;
     v->active_voices = (uint8_t)dsp_active(&m->dsp);
@@ -1047,6 +1101,7 @@ static void sixteenth(music_t *m)
     gen_chime(m);
     gen_root(m);
     gen_swell(m);
+    silt_sixteenth(m);
     m->tick16++;
 }
 
@@ -1068,6 +1123,8 @@ void music_init(music_t *m, uint32_t seed)
     m->gen_on[GEN_ORBIT] = 0; m->gen_dens[GEN_ORBIT] = 5;
     m->gen_on[GEN_DRIFT] = 0; m->gen_dens[GEN_DRIFT] = 3;
     m->gen_on[GEN_ECHO] = 1;  m->gen_dens[GEN_ECHO] = 5;
+    memcpy(m->pond, pond_garden, sizeof m->pond);
+    for (int i = 0; i < POND_RIPPLES; i++) m->rip_r[i] = -1.0f;
     m->live.deg = -1;
     m->note_deg = 0;
     m->live_layer = 0;

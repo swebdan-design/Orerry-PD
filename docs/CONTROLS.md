@@ -54,12 +54,12 @@ Up/Down picks a generator, the crank sets its density (one step per 30°), Left 
 | CHIME | quiet euclidean FM bells at the edges | off |
 | ROOT  | the rings' chord as bass: its strongest note, low, on the bar; on the half bar from 3, every beat from 6, with fifths from 8 | on, 4 |
 | RAIN  | pizzicato rainfall, off the grid, coming in gusts | off |
-| SILT  | a pond: something stirs the silt and a few bubbles rise, each a little higher; sometimes the surface rings | off |
+| SILT  | a little music pond: stones A and B send ripples in time, and each lily plays as a ripple reaches it | off |
 | SWELL | a slow pad that breathes in a chord tone every two bars (two from 6) | off |
 
 ## A generator's page
 
-A on a TANK row. The top half is the generator's own little world, drawn from the notes it plays: RAIN falls from a cloud and splashes on the water, SILT's bubbles rise from the silt bed in bursts and ripple the surface, ROOT pulses up from the floor, SWELL breathes, and so on. Below are six rows. Up/Down picks one; Left/Right, A or the crank change it; B goes back to TANK.
+A on a TANK row. The top half is the generator's own little world, drawn from the notes it plays: RAIN falls from a cloud and splashes on the water, SILT is its pond (below), ROOT pulses up from the floor, SWELL breathes, and so on. Below are six rows. Up/Down picks one; Left/Right, A or the crank change it; B goes back to TANK.
 
 | Row | What it does |
 |-----|--------------|
@@ -79,8 +79,14 @@ A on a TANK row. The top half is the generator's own little world, drawn from th
 | CHIME | PULSES: bells in each euclidean cycle | AUTO, 1–7 (AUTO) |
 | ROOT  | PATTERN | AUTO, BAR, HALF BAR, BEAT, EIGHTHS (AUTO) |
 | RAIN  | GUSTS: 0 steady, 10 squalls | 0–10 (5) |
-| SILT  | BUBBLES: how many rise at once | 0–10 (5) |
+| SILT  | SPEED: how fast the ripples spread | 0–10 (5) |
 | SWELL | VOICES: notes in each breath | AUTO, 1–3 (AUTO) |
+
+### SILT's pond
+
+SILT is the little music pond from Synth Centric's SILT, here as one of ORRERY's generators. A 10 × 5 grid of water holds lilies; stones A and B each drop a ripple in time with the tempo (DENSITY sets how often: every four bars at 1, every half bar at 10), and every lily plays its note as a ripple's edge passes it. A lily's pitch rises to the right and up the pond, in the current key and scale; its type is its sound: **BELL**, **PLUCK**, **BASS** or **CLICK**. Every piece starts with the same garden of twelve lilies.
+
+The page has a seventh row, **POND**: A (or Right) on it starts placing lilies. The D-pad moves the cursor, A or the crank changes the lily under it (empty, BELL, PLUCK, BASS, CLICK), B finishes. The stones can't be covered. The pond is saved with the piece.
 
 ON and DENSITY belong to the piece (saved in slots); the other four are sound settings, saved with the settings. At their defaults every generator plays exactly as before, so the album scenes are unchanged unless you change them.
 

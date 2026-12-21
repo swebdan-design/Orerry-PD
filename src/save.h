@@ -12,8 +12,8 @@
 
 #include "music.h"
 
-#define SAVE_VERSION 2      /* 2: nine generators; version 1 (five) still loads */
-#define SAVE_MAX_BYTES (16 + 32 + ORR_RINGS * (24 + ORR_MAX_RING_FRAMES * 4 + ORR_SAMPLE_LEN * 2))
+#define SAVE_VERSION 3      /* 3: SILT's pond; 2: nine generators; 1 (five) still loads */
+#define SAVE_MAX_BYTES (16 + 32 + 2 + POND_W * POND_H + ORR_RINGS * (24 + ORR_MAX_RING_FRAMES * 4 + ORR_SAMPLE_LEN * 2))
 
 /* returns bytes written (0 if buf is too small) */
 int save_write(const piece_t *p, uint32_t date, uint8_t *buf, int cap);

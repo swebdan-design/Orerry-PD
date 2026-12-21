@@ -200,7 +200,10 @@ static int tour(const char *dir)
     for (int i = 0; i < 5; i++) tap(BTN_UP);
     crank(0, 3, 30.0f, 0); idle(240, 0);
     snap(dir, "14_gen_silt");
-    tap(BTN_B); tap(BTN_B);
+    tap(BTN_B); tap(BTN_A); tap(BTN_UP); tap(BTN_A);      /* POND: place a lily */
+    tap(BTN_RIGHT); tap(BTN_DOWN); tap(BTN_A); tap(BTN_A); idle(20, 0);
+    snap(dir, "15_gen_silt_pond");
+    tap(BTN_B); tap(BTN_B); tap(BTN_B);
     /* SYNTH and MIXER */
     ui_menu(2, VIEW_SYNTH); step(0, 0, 0); tap(BTN_DOWN); tap(BTN_DOWN); tap(BTN_RIGHT);
     snap(dir, "11_synth");
@@ -222,7 +225,7 @@ static int tour(const char *dir)
     ui_menu(2, VIEW_ALBUM); step(0, 0, 0); tap(BTN_DOWN); tap(BTN_DOWN); tap(BTN_DOWN); tap(BTN_DOWN);
     tap(BTN_A); idle(300, 1);
     snap(dir, "10_scene_binary");
-    printf("tour: 14 screens in %s\n", dir);
+    printf("tour: 15 screens in %s\n", dir);
     return 0;
 }
 

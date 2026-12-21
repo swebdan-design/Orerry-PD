@@ -48,6 +48,7 @@ static struct {
     int dhold[4]; uint8_t dfired[4];
     int tank_sel, album_sel, slot_sel, slot_menu, slot_choice, set_sel;
     int synth_sel, mix_sel, mix_top, gen_sel;
+    int pond_edit, pond_x, pond_y;   /* SILT: placing lilies */
     float crank_menu;
     int pending_save;          /* slot + 1 while waiting for the stage   */
     slot_meta_t slot[4];
@@ -484,7 +485,7 @@ static void tank_input(const ui_input_t *in)
     if (in->pushed & BTN_B) { go(S_PLAY); return; }
     if (in->pushed & BTN_UP) U.tank_sel = (U.tank_sel + ORR_GENS - 1) % ORR_GENS;
     if (in->pushed & BTN_DOWN) U.tank_sel = (U.tank_sel + 1) % ORR_GENS;
-    if (in->pushed & BTN_A) { memset(gp, 0, sizeof gp); U.gen_sel = 0; go(S_GEN); return; }   /* its page */
+    if (in->pushed & BTN_A) { memset(gp, 0, sizeof gp); U.gen_sel = 0; U.pond_edit = 0; go(S_GEN); return; }   /* its page */
     if (in->pushed & BTN_LEFT) post(CMD_GEN_ON, U.tank_sel, 0, 0, 0, 0);
     if (in->pushed & BTN_RIGHT) post(CMD_GEN_ON, U.tank_sel, 1, 0, 0, 0);
     U.crank_menu += in->crank;
@@ -760,12 +761,12 @@ static void params_draw(const char *title, const char *mid, int first, int n, in
  * settings below: on, density, level, register, note length and one of its own. */
 
 static const char *const gen_own[ORR_GENS] = {
-    "WANDER", "PATTERN", "ACID", "WAIT", "PULSES", "PATTERN", "GUSTS", "BUBBLES", "VOICES"
+    "WANDER", "PATTERN", "ACID", "WAIT", "PULSES", "PATTERN", "GUSTS", "SPEED", "VOICES"
 };
 static const char *const gen_own_help[ORR_GENS] = {
     "BIGGER LEAPS, A WIDER SKY", "THE ORDER OF THE ARPEGGIO", "HOW HARD THE FILTER SNAPS",
     "HOW LONG BEFORE IT ANSWERS", "BELLS IN EACH CYCLE; AUTO AS COMPOSED", "WHEN THE BASS PLAYS",
-    "0 STEADY RAIN, 10 SQUALLS", "HOW MANY RISE AT ONCE", "NOTES IN EACH BREATH"
+    "0 STEADY RAIN, 10 SQUALLS", "HOW FAST THE RIPPLES SPREAD", "NOTES IN EACH BREATH"
 };
 
 static void gp_spawn(const note_ev_t *e)
@@ -808,6 +809,53 @@ static void gp_step(void)
     }
 }
 
+/* SILT's pond: the grid, its lilies, the stones and the ripples */
+#define POND_Y 17
+static void pond_ring(float cx, float cy, float r)
+{
+    int n = (int)(r * 1.2f) + 8;
+    for (int i = 0; i < n; i++) {
+        float a = (float)i * ORR_TAU / (float)n;
+        int x = (int)(cx + sinf(a) * r), y = (int)(cy - cosf(a) * r) + POND_Y;
+        if (x >= 1 && x < GFX_W - 1 && y > POND_Y && y < POND_Y + POND_H * POND_CH) gfx_pixel(x, y, C_LIGHT);
+    }
+}
+
+static void lily_draw(int t, int x, int y)
+{
+    gfx_hline(x - 4, y - 3, 9, C_LIGHT);
+    gfx_fill(x - 7, y - 2, 15, 4, C_LIGHT);
+    gfx_hline(x - 4, y + 2, 9, C_LIGHT);
+    switch (t) {
+    case LILY_BELL:  gfx_fill(x - 1, y - 6, 3, 3, C_LIGHT); gfx_pixel(x, y - 1, C_DARK); break;   /* a flower */
+    case LILY_PLUCK: gfx_line(x - 3, y + 1, x + 3, y - 1, C_DARK); break;                       /* a string */
+    case LILY_BASS:  gfx_fill(x - 2, y - 1, 5, 3, C_DARK); break;                                 /* a hollow */
+    case LILY_CLICK: gfx_vline(x - 2, y - 1, 3, C_DARK); gfx_vline(x + 2, y - 1, 3, C_DARK); break;
+    }
+}
+
+static void pond_draw(void)
+{
+    const view_t *v = music_view(U.M);
+    for (int r = 0; r <= POND_H; r++) for (int x = 4; x < GFX_W; x += 8) gfx_pixel(x, POND_Y + r * POND_CH, C_LIGHT);
+    for (int i = 0; i < POND_RIPPLES; i++)
+        if (v->ripple_r[i] >= 0) pond_ring(v->ripple_x[i], v->ripple_y[i], v->ripple_r[i]);
+    for (int r = 0; r < POND_H; r++) for (int c = 0; c < POND_W; c++) {
+        int x = POND_CW / 2 + c * POND_CW, y = POND_Y + POND_CH / 2 + r * POND_CH;
+        if (r == STONE_R && (c == STONE_A_C || c == STONE_B_C)) {
+            gfx_fill(x - 8, y - 6, 17, 12, C_LIGHT);
+            gfx_text_c(x + 1, y - 3, F_MAIN, 1, C_DARK, c == STONE_A_C ? "A" : "B");
+            continue;
+        }
+        if (v->pond[r][c]) lily_draw(v->pond[r][c], x, y);
+        if (v->pond_flash[r][c]) gfx_circle(x, y, 9 + (12 - v->pond_flash[r][c]) / 2, 1, 0, 0, C_LIGHT);
+    }
+    if (U.pond_edit && (U.frame / 8) % 4) {
+        int x = U.pond_x * POND_CW, y = POND_Y + U.pond_y * POND_CH;
+        gfx_frame(x + 1, y + 1, POND_CW - 2, POND_CH - 1, C_LIGHT);
+    }
+}
+
 static void gp_world(int g, int on)
 {
     const int y0 = 16, y1 = 116;
@@ -825,18 +873,7 @@ static void gp_world(int g, int on)
                    if (r < 8) { gfx_pixel((int)p->x - r / 2, (int)p->y - r / 2, C_LIGHT); gfx_pixel((int)p->x + r / 2, (int)p->y - r / 2, C_LIGHT); } }
         }
         break;
-    case GEN_SILT:
-        for (int x = 0; x < GFX_W; x += 3)                                 /* the surface */
-            gfx_pixel(x, 30 + (int)(sinf((float)x * 0.04f + t * 0.03f) * 1.2f), C_LIGHT);
-        gfx_dither(0, 108, GFX_W, 8, 0.4f);                                /* the silt bed */
-        for (int i = 0; i < 12; i++) gfx_pixel((i * 97 + (int)(t * 0.2f)) % GFX_W, 104 - (i * 13) % 5, C_LIGHT);
-        for (int i = 0; i < GP_N; i++) {
-            gpart_t *p = &gp[i];
-            if (p->life <= 0) continue;
-            if (p->vx == 0 || p->vy < 0) gfx_circle((int)p->x, (int)p->y, p->y > 80 ? 2 : 3, 1, 0, 0, C_LIGHT);
-            else { int r = (int)((1.0f - p->life / p->max) * 18.0f) + 2; gfx_circle((int)p->x, 30, r, 1, 2, 2, C_LIGHT); }
-        }
-        break;
+    case GEN_SILT: pond_draw(); break;
     case GEN_MOTE:
         for (int i = 0; i < 20; i++) gfx_pixel((i * 53 + (int)(t * 0.1f)) % GFX_W, y0 + 6 + (i * 37) % 90, C_LIGHT);
         for (int i = 0; i < GP_N; i++) if (gp[i].life > 0) {
@@ -891,6 +928,8 @@ static void gp_world(int g, int on)
     gfx_hline(0, y1 + 2, GFX_W, C_LIGHT);
 }
 
+static int gen_rows(void) { return U.tank_sel == GEN_SILT ? GROWS + 1 : GROWS; }   /* SILT: + POND */
+
 static int gen_row_param(int row)
 {
     int g = U.tank_sel;
@@ -916,9 +955,28 @@ static void gen_input(const ui_input_t *in)
     const view_t *v = music_view(U.M);
     int g = U.tank_sel;
     post(CMD_INPUT, 0, U.octave, 0, 0, 0);
+    if (U.pond_edit) {                       /* SILT: placing lilies */
+        if (in->pushed & BTN_B) { U.pond_edit = 0; return; }
+        if (in->pushed & BTN_LEFT) U.pond_x = (U.pond_x + POND_W - 1) % POND_W;
+        if (in->pushed & BTN_RIGHT) U.pond_x = (U.pond_x + 1) % POND_W;
+        if (in->pushed & BTN_UP) U.pond_y = (U.pond_y + POND_H - 1) % POND_H;
+        if (in->pushed & BTN_DOWN) U.pond_y = (U.pond_y + 1) % POND_H;
+        int t = v->pond[U.pond_y][U.pond_x], nt = t;
+        if (in->pushed & BTN_A) nt = (t + 1) % LILY_TYPES;
+        U.crank_menu += in->crank;
+        while (U.crank_menu >= 30.0f) { U.crank_menu -= 30.0f; nt = (nt + 1) % LILY_TYPES; }
+        while (U.crank_menu <= -30.0f) { U.crank_menu += 30.0f; nt = (nt + LILY_TYPES - 1) % LILY_TYPES; }
+        if (nt != t) post(CMD_POND, U.pond_x, U.pond_y, nt, 0, 0);
+        return;
+    }
+    int nrows = gen_rows();
     if (in->pushed & BTN_B) { go(S_TANK); return; }
-    if (in->pushed & BTN_UP) U.gen_sel = (U.gen_sel + GROWS - 1) % GROWS;
-    if (in->pushed & BTN_DOWN) U.gen_sel = (U.gen_sel + 1) % GROWS;
+    if (in->pushed & BTN_UP) U.gen_sel = (U.gen_sel + nrows - 1) % nrows;
+    if (in->pushed & BTN_DOWN) U.gen_sel = (U.gen_sel + 1) % nrows;
+    if (U.gen_sel == GROWS) {                /* SILT: POND */
+        if (in->pushed & (BTN_A | BTN_RIGHT)) { U.pond_edit = 1; U.crank_menu = 0; }
+        return;
+    }
     int d = 0;
     if (in->pushed & BTN_LEFT) d = -1;
     if (in->pushed & BTN_RIGHT) d = 1;
@@ -950,10 +1008,19 @@ static void gen_draw(void)
     static const char *const rowname[GROWS] = { "ON", "DENSITY", "LEVEL", "REGISTER", "NOTE LENGTH", 0 };
     static const char *const rowhelp[GROWS - 1] = { "A SWITCHES IT ON OR OFF", "HOW OFTEN IT PLAYS",
         "ITS VOLUME; 7 IS AS DESIGNED", "OCTAVES UP OR DOWN", "SHORTER OR LONGER NOTES; 5 AS DESIGNED" };
-    for (int r = 0; r < GROWS; r++) {
-        int y = 122 + r * 15;
-        int s = r == U.gen_sel, c = s ? C_DARK : C_LIGHT;
-        if (s) gfx_fill(10, y, 380, 14, C_LIGHT);
+    int nrows = gen_rows(), rh = nrows > GROWS ? 14 : 15;
+    for (int r = 0; r < nrows; r++) {
+        int y = 121 + r * rh;
+        int s = r == U.gen_sel && !U.pond_edit, c = s ? C_DARK : C_LIGHT;
+        if (s) gfx_fill(10, y, 380, rh - 1, C_LIGHT);
+        if (r == GROWS) {
+            int nl = 0;
+            for (int yy = 0; yy < POND_H; yy++) for (int xx = 0; xx < POND_W; xx++) nl += v->pond[yy][xx] != 0;
+            char t[24]; snprintf(t, sizeof t, "%d LILIES  A EDIT", nl);
+            gfx_text(20, y + 3, F_MAIN, 1, c, "POND");
+            gfx_text_r(380, y + 3, F_MAIN, 1, c, t);
+            continue;
+        }
         gfx_text(20, y + 3, F_MAIN, 1, c, r == 5 ? gen_own[g] : rowname[r]);
         int val, mx;
         char t[24];
@@ -973,7 +1040,13 @@ static void gen_draw(void)
         }
         gfx_text_r(380, y + 3, F_MAIN, 1, c, t);
     }
-    gfx_text_c(200, 230, F_SMALL, 1, C_LIGHT, U.gen_sel == 5 ? gen_own_help[g] : rowhelp[U.gen_sel]);
+    static const char *const lily[LILY_TYPES] = { "EMPTY", "BELL", "PLUCK", "BASS", "CLICK" };
+    char h[64];
+    if (U.pond_edit) {
+        snprintf(h, sizeof h, "%s   D-PAD MOVE  A/CRANK LILY  B DONE", lily[v->pond[U.pond_y][U.pond_x]]);
+        gfx_text_c(200, 230, F_SMALL, 1, C_LIGHT, h);
+    } else if (U.gen_sel == GROWS) gfx_text_c(200, 230, F_SMALL, 1, C_LIGHT, "PLACE LILIES; THE STONES SEND RIPPLES");
+    else gfx_text_c(200, 230, F_SMALL, 1, C_LIGHT, U.gen_sel == 5 ? gen_own_help[g] : rowhelp[U.gen_sel]);
 }
 
 /* ---- SETTINGS / ABOUT ------------------------------------------------------------------ */

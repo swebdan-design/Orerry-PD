@@ -264,7 +264,7 @@ static void test_expansion(void)
         int seen = 0;
         for (int f = 0; f < 30 * 30 && !seen; f++) {
             post(m, CMD_INPUT, 0, 0, 0, 0); frame(m);
-            for (int i = 0; i < ORR_VOICES; i++) if (d->v[i].type == types[g] && d->v[i].gen_id == g) seen = 1;
+            for (int i = 0; i < ORR_VOICES; i++) if ((g == GEN_SILT || d->v[i].type == types[g]) && d->v[i].gen_id == g) seen = 1;   /* SILT: any lily */
         }
         CHECK(seen, "%s plays on its own", gen_names[g]);
     }
@@ -296,6 +296,8 @@ static void test_expansion(void)
     int gs = 10 + 4 + 4;                         /* header, date, key/scale/bpm/oct */
     memmove(buf + gs, buf + gs + 1, (size_t)(n - gs - 1)); n -= 1;
     memmove(buf + gs + 10, buf + gs + 18, (size_t)(n - gs - 18)); n -= 8;
+    int pond = 2 + POND_W * POND_H;              /* and the pond (version 3) */
+    memmove(buf + gs + 12, buf + gs + 12 + pond, (size_t)(n - gs - 12 - pond)); n -= pond;
     buf[4] = 1; buf[5] = 0;
     uint32_t plen = (uint32_t)(n - 10 - 4);
     buf[6] = (uint8_t)plen; buf[7] = (uint8_t)(plen >> 8); buf[8] = (uint8_t)(plen >> 16); buf[9] = (uint8_t)(plen >> 24);
@@ -304,6 +306,19 @@ static void test_expansion(void)
     CHECK(save_read(&b, NULL, buf, n), "a version-1 save loads");
     CHECK(b.key == 4 && b.gen_on[GEN_CHIME] && b.gen_dens[GEN_MOTE] == 6, "version-1 fields");
     CHECK(!b.gen_on[GEN_ROOT] && !b.gen_on[GEN_SWELL], "version-1 pieces leave the new generators off");
+    CHECK(memcmp(b.pond, pond_garden, sizeof b.pond) == 0, "older pieces get the first garden");
+    /* the pond round-trips, and a lily placed by command plays */
+    memcpy(a.pond, pond_garden, sizeof a.pond); a.pond[0][1] = LILY_BASS;
+    n = save_write(&a, 1, buf, sizeof buf);
+    CHECK(save_read(&b, NULL, buf, n) && b.pond[0][1] == LILY_BASS, "the pond saves and loads");
+    music_init(m, 79);
+    for (int h = 0; h < ORR_GENS; h++) post(m, CMD_GEN_ON, h, h == GEN_SILT, 0, 0);
+    post(m, CMD_POND, STONE_A_C, STONE_R, LILY_BELL, 0);
+    frame(m);
+    CHECK(music_view(m)->pond[STONE_R][STONE_A_C] == 0, "no lily on a stone");
+    int lit = 0;
+    for (int f = 0; f < 30 * 10; f++) { frame(m); for (int y = 0; y < POND_H; y++) for (int x = 0; x < POND_W; x++) if (music_view(m)->pond_flash[y][x]) lit = 1; }
+    CHECK(lit, "a ripple reaches a lily");
 }
 
 int main(void)

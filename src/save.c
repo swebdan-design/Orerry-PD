@@ -35,6 +35,8 @@ int save_write(const piece_t *p, uint32_t date, uint8_t *buf, int cap)
     w8(&w, ORR_GENS);
     for (int g = 0; g < ORR_GENS; g++) { w8(&w, p->gen_on[g]); w8(&w, p->gen_dens[g]); }
     w8(&w, p->glide_ms); w8(&w, p->osc_mix);
+    w8(&w, POND_W); w8(&w, POND_H);
+    for (int y = 0; y < POND_H; y++) for (int x = 0; x < POND_W; x++) w8(&w, p->pond[y][x]);
     for (int i = 0; i < ORR_RINGS; i++) {
         const piece_ring_t *r = &p->ring[i];
         int used = r->used && r->nframes > 0 && r->nframes <= ORR_MAX_RING_FRAMES;
@@ -64,7 +66,7 @@ int save_read(piece_t *p, uint32_t *date, const uint8_t *buf, int len)
     if (len < 14 || memcmp(buf, "ORRY", 4) != 0) return 0;
     rd_t r = { buf, 4, len, 0 };
     int ver = r16(&r);
-    if (ver != 1 && ver != SAVE_VERSION) return 0;
+    if (ver < 1 || ver > SAVE_VERSION) return 0;
     uint32_t plen = r32(&r);
     int start = r.n;
     if (plen > (uint32_t)(len - start - 4)) return 0;
@@ -84,6 +86,14 @@ int save_read(piece_t *p, uint32_t *date, const uint8_t *buf, int len)
     }
     if (ver == 1) for (int g = 5; g < ORR_GENS; g++) p->gen_dens[g] = 4;   /* older pieces: new generators off */
     p->glide_ms = (uint8_t)r8(&r); p->osc_mix = (uint8_t)r8(&r);
+    memcpy(p->pond, pond_garden, sizeof p->pond);       /* older pieces: the first garden */
+    if (ver >= 3) {
+        int pw = r8(&r), ph = r8(&r);
+        for (int y = 0; y < ph; y++) for (int x = 0; x < pw; x++) {
+            int t = r8(&r);
+            if (y < POND_H && x < POND_W) p->pond[y][x] = (uint8_t)(t < LILY_TYPES ? t : 0);
+        }
+    }
     for (int i = 0; i < ORR_RINGS; i++) {
         piece_ring_t *pr = &p->ring[i];
         pr->used = (uint8_t)r8(&r);
