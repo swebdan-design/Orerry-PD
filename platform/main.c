@@ -23,10 +23,24 @@
 static PlaydateAPI *pd;
 
 /* ---- audio ------------------------------------------------------------------- */
+/* the load meter: milliseconds spent in the callback against the audio it
+ * made.  The clock ticks in whole milliseconds, so over a second of
+ * callbacks the sum is a fair estimate; the worst block is coarse. */
+static uint32_t ld_ms, ld_samples, ld_worst;
 static int audio_cb(void *ctx, int16_t *left, int16_t *right, int len)
 {
     (void)ctx;
+    uint32_t t0 = pd->system->getCurrentTimeMilliseconds();
     music_render(music_get(), left, right, len);
+    uint32_t dt = pd->system->getCurrentTimeMilliseconds() - t0;
+    ld_ms += dt;
+    ld_samples += (uint32_t)len;
+    if (len > 0) { uint32_t w = dt * 4410000u / ((uint32_t)len * 1000u); if (w > ld_worst) ld_worst = w; }
+    if (ld_samples >= 44100u * 2u) {
+        ui_audio_load = (int)(ld_ms * 100u * 44100u / (ld_samples * 1000u));
+        ui_audio_worst = (int)ld_worst;
+        ld_ms = ld_samples = ld_worst = 0;
+    }
     return 1;
 }
 

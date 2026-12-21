@@ -8,7 +8,7 @@ ORRERY is an ambient-acid instrument and a living album. You play glowing drone 
 
 ## Download (test build)
 
-[`release/ORRERY.pdx.zip`](release/ORRERY.pdx.zip), build 5, checksum in [`release/SHA256SUMS`](release/SHA256SUMS). Sideload it at play.date (Account › Sideload), or unzip it and open `ORRERY.pdx` in the Playdate Simulator.
+[`release/ORRERY.pdx.zip`](release/ORRERY.pdx.zip), build 6, checksum in [`release/SHA256SUMS`](release/SHA256SUMS). Sideload it at play.date (Account › Sideload), or unzip it and open `ORRERY.pdx` in the Playdate Simulator.
 
 **Status:** built with Playdate SDK 3.1.2 and played through in the Simulator; **not yet run on a Playdate.** The CPU figures so far are estimates (see `docs/ARCHITECTURE.md`). The zip holds the device build and the Linux Simulator build; on macOS or Windows, run `make` with the SDK to build the Simulator library for that system.
 

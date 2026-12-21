@@ -97,6 +97,13 @@ Build 3 was better on the device but still dropped out badly, at instruction cou
 * **Only changed rows go to the display** (ETCH CRANK's rule), with a full refresh once a second, instead of all 240 rows 30 times a second.
 * qemu: idle 12.2, two rings 21.2, full 34.9 M/s. The instruction counts barely move; the gains are in cycles per instruction, which only the device can show.
 
+## Build 6: no file writes while playing; one reverb; a load meter
+
+* **Settings are saved when the game pauses** (system menu, lock, exit), not 1.5 s after a change. A file write on the Playdate can hold up the audio callback; with the generator pages, settings change often.
+* **One comb network for both sides.** The send is summed to mono for the four combs; each side keeps its own allpass chain, fed a different mix of the combs, for width.
+* **SETTINGS shows the audio load** measured on the device: milliseconds spent in the callback against the audio made, from the SDK's millisecond clock (the device has no finer clock a game may read). Over two seconds the sum is a fair average; the worst block is coarse (a whole millisecond or none).
+* qemu: idle 11.7, two rings 20.7, full 35.3 M/s.
+
 ## CPU estimate without hardware (tools/arm_cost.py)
 
 The engine built with the SDK's device flags, run under qemu-arm with instruction tracing (ETCH CRANK's method), steady state per second of audio. Instructions are exact; cycles per instruction on the Playdate (code and data in SDRAM behind small caches) are not, so the share of the 168 MHz core is given at CPI 1.0 / 1.5 / 2.5.

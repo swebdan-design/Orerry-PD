@@ -34,7 +34,7 @@ static inline float wrap01(float p) { return p - (float)(int)p; }
 static const int comb_len[NCOMB] = { 778, 808, 745, 711 };
 static const int ap_len[NAP] = { 278, 220 };
 #define SPREAD 11
-static float comb_buf[2][NCOMB][820];
+static float comb_buf[1][NCOMB][820];
 static float ap_buf[2][NAP][300];
 
 static int   comb_pos[2][NCOMB], ap_pos[2][NAP];
@@ -362,37 +362,43 @@ void dsp_render(dsp_t *d, float *L, float *R, int n)
     }
 }
 
-/* the reverb for a whole block, one comb or allpass at a time, so each
- * delay line's position and state stay in registers */
-static void rev_block(int c, const float *x, float *out, int n, float fb, float damp)
+/* the reverb for a whole block: one set of combs for both sides (the
+ * send is summed to mono), then each side its own allpass chain, fed a
+ * different mix of the combs, for width.  Half the cost of two networks. */
+static void rev_block(const float *x, float *outL, float *outR, int n, float fb, float damp)
 {
-    for (int i = 0; i < n; i++) out[i] = 0.0f;
+    for (int i = 0; i < n; i++) { outL[i] = 0.0f; outR[i] = 0.0f; }
     for (int k = 0; k < NCOMB; k++) {
-        int len = comb_len[k] + (c ? SPREAD : 0);
-        float *b = comb_buf[c][k];
-        int p = comb_pos[c][k];
-        float lp = comb_lp[c][k];
+        int len = comb_len[k];
+        float *b = comb_buf[0][k];
+        int p = comb_pos[0][k];
+        float lp = comb_lp[0][k];
+        float sg = (k & 1) ? -1.0f : 1.0f;
         for (int i = 0; i < n; i++) {
             float y = b[p];
             lp = y * (1.0f - damp) + lp * damp;
             b[p] = x[i] + lp * fb;
             if (++p >= len) p = 0;
-            out[i] += y;
+            outL[i] += y;
+            outR[i] += y * sg;
         }
-        comb_pos[c][k] = p; comb_lp[c][k] = lp;
+        comb_pos[0][k] = p; comb_lp[0][k] = lp;
     }
-    for (int k = 0; k < NAP; k++) {
-        int len = ap_len[k] + (c ? SPREAD : 0);
-        float *b = ap_buf[c][k];
-        int p = ap_pos[c][k];
-        for (int i = 0; i < n; i++) {
-            float bo = b[p];
-            float a = out[i];
-            b[p] = a + bo * 0.5f;
-            out[i] = bo - a;
-            if (++p >= len) p = 0;
+    for (int c = 0; c < 2; c++) {
+        float *out = c ? outR : outL;
+        for (int k = 0; k < NAP; k++) {
+            int len = ap_len[k] + (c ? SPREAD : 0);
+            float *b = ap_buf[c][k];
+            int p = ap_pos[c][k];
+            for (int i = 0; i < n; i++) {
+                float bo = b[p];
+                float a = out[i];
+                b[p] = a + bo * 0.5f;
+                out[i] = bo - a;
+                if (++p >= len) p = 0;
+            }
+            ap_pos[c][k] = p;
         }
-        ap_pos[c][k] = p;
     }
 }
 
@@ -424,8 +430,8 @@ void dsp_master(dsp_t *d, const float *L, const float *R,
         rx[1][i] = (sendR[i] + dly_lp[1] * 0.7f) * 0.18f;
     }
     /* 2. the reverb, a block at a time */
-    rev_block(0, rx[0], rw[0], n, fb, damp);
-    rev_block(1, rx[1], rw[1], n, fb, damp);
+    for (int i = 0; i < n; i++) rx[0][i] = (rx[0][i] + rx[1][i]) * 0.7f;
+    rev_block(rx[0], rw[0], rw[1], n, fb, damp);
     /* 3. the master stage */
     float spk_k = 1.0f - expf(-ORR_TAU * 120.0f / ORR_SR);
     float spk = 0.7f * d->speaker, mas = d->master, tone = d->tone, drive = d->drive, rmix = d->rev_mix;

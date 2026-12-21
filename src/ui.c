@@ -68,6 +68,7 @@ typedef struct { float x, y, vx, vy, life, max; uint8_t pc; } gpart_t;
 static gpart_t gp[GP_N];
 static float gp_pulse;                       /* flashes when a note plays */
 
+volatile int ui_audio_load = -1, ui_audio_worst = -1;
 static uint8_t filebuf[SAVE_MAX_BYTES];
 static piece_t tmp_piece;
 
@@ -710,7 +711,7 @@ static void param_change(int p, int d)
     if (v == U.set.param[p]) return;
     U.set.param[p] = (uint8_t)v;
     post(CMD_PARAM, p, v, 0, 0, 0);
-    U.pending_settings = 45;                 /* saved 1.5 s after the last change */
+    U.pending_settings = 1;                  /* saved when the game pauses (menu, lock, exit): a file write while playing can stall the audio */
 }
 
 static void params_input(const ui_input_t *in, int first, int n, int *sel)
@@ -1064,7 +1065,7 @@ static void set_change(int row, int d)
     default: return;
     }
     settings_apply();
-    settings_save();
+    U.pending_settings = 1;
 }
 
 static void settings_input(const ui_input_t *in)
@@ -1103,6 +1104,11 @@ static void settings_draw(void)
         gfx_text(22, y + 7, F_MAIN, 1, c, names[i]);
         gfx_text_r(378, y + 7, F_MAIN, 1, c, v);
     }
+    /* how hard the sound engine is working (the device's millisecond clock) */
+    char a[48];
+    if (ui_audio_load >= 0) snprintf(a, sizeof a, "AUDIO LOAD %d%%   WORST BLOCK %d%%", ui_audio_load, ui_audio_worst);
+    else snprintf(a, sizeof a, "AUDIO LOAD: ON THE PLAYDATE ONLY");
+    gfx_text_c(200, 204, F_MAIN, 1, C_LIGHT, a);
 }
 
 static void about_draw(void)
@@ -1297,6 +1303,5 @@ void ui_frame(const ui_input_t *in)
         if (in->pushed & (BTN_A | BTN_B)) go(S_SETTINGS);
         break;
     }
-    if (U.pending_settings && --U.pending_settings == 0) settings_save();
     draw_toast();
 }
