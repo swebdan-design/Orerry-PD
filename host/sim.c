@@ -204,6 +204,23 @@ static int tour(const char *dir)
     tap(BTN_RIGHT); tap(BTN_DOWN); tap(BTN_A); tap(BTN_A); idle(20, 0);
     snap(dir, "15_gen_silt_pond");
     tap(BTN_B); tap(BTN_B); tap(BTN_B);
+    /* every generator's page, each switched on at density 8 */
+    {
+        static const char *const nm[ORR_GENS] = { "mote", "orbit", "drift", "echo", "chime", "root", "rain", "silt", "swell" };
+        ui_menu(2, VIEW_TANK); step(0, 0, 0);
+        for (int i = 0; i < ORR_GENS; i++) tap(BTN_UP);            /* back to MOTE */
+        for (int g = 0; g < ORR_GENS; g++) {
+            tap(BTN_A); tap(BTN_RIGHT); tap(BTN_DOWN);
+            for (int k = 0; k < 10; k++) tap(BTN_LEFT);
+            for (int k = 0; k < 8; k++) tap(BTN_RIGHT);
+            if (g == GEN_ECHO) { tap(BTN_B); tap(BTN_B); crank(0, 60, 14.0f, 0); idle(60, 0); ui_menu(2, VIEW_TANK); step(0, 0, 0); tap(BTN_A); }
+            idle(200, 0);
+            char n[32]; snprintf(n, sizeof n, "20_gen_%d_%s", g + 1, nm[g]);
+            snap(dir, n);
+            tap(BTN_B); tap(BTN_DOWN);
+        }
+        snap(dir, "19_tank_all_on");
+    }
     /* SYNTH and MIXER */
     ui_menu(2, VIEW_SYNTH); step(0, 0, 0); tap(BTN_DOWN); tap(BTN_DOWN); tap(BTN_RIGHT);
     snap(dir, "11_synth");
