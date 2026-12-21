@@ -6,6 +6,12 @@ Dan Schwebel, known as Synth Centric, is an Australian beat maker, music produce
 
 ORRERY is an ambient-acid instrument and a living album. You play glowing drone rings with the crank, record phrases that keep spinning on their own, and nine generators improvise around them: bells, arpeggios, an acid line, answers, a bass from the rings' chord, pizzicato rain, a pond of bubbles and slow swells. A SYNTH page shapes the voice and a MIXER sets the levels and effects. Every ring has momentum: left alone it slows, fades and stops, so every piece has a natural ending and none can be repeated exactly. There are no seeds.
 
+## Download (test build)
+
+[`release/ORRERY.pdx.zip`](release/ORRERY.pdx.zip), build 2, checksum in [`release/SHA256SUMS`](release/SHA256SUMS). Sideload it at play.date (Account › Sideload), or unzip it and open `ORRERY.pdx` in the Playdate Simulator.
+
+**Status:** built with Playdate SDK 3.1.2 and played through in the Simulator; **not yet run on a Playdate.** The CPU figures so far are estimates (see `docs/ARCHITECTURE.md`). The zip holds the device build and the Linux Simulator build; on macOS or Windows, run `make` with the SDK to build the Simulator library for that system.
+
 ![PLAY](docs/images/04_play.png)
 
 * **The crank is the instrument.** Its direction and the buttons you hold pick one of eight notes, a full octave of the current scale, so nothing you play is ever out of key. Turning speed is expression: slow turns are soft and closed, fast turns open the filter. Stopping doesn't cut the note off; it spins down.
