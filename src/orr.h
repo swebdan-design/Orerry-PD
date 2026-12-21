@@ -22,7 +22,7 @@
 #define ORR_FPS         30
 #define ORR_FRAME_SAMPLES (ORR_OUT_SR / ORR_FPS) /* 1470 output samples a frame */
 #define ORR_ENG_FRAME   (ORR_SR / ORR_FPS)     /* 735 engine samples a frame */
-#define ORR_BLOCK       32                     /* samples per DSP block   */
+#define ORR_BLOCK       128                    /* samples per DSP block   */
 
 #define ORR_RINGS       4
 #define ORR_GENS        9

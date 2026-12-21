@@ -28,12 +28,15 @@ enum {
     P_LVL_LIVE, P_LVL_RINGS, P_LVL_GEN,                 /* + ORR_GENS levels */
     P_REVERB = P_LVL_GEN + ORR_GENS, P_SPACE, P_DELAY, P_TIME, P_FEEDBACK,
     P_WOBBLE, P_TONE, P_DRIVE,
-    NPARAM
+    P_GEN_REG,                        /* + ORR_GENS: register, 0..4, 2 = as designed  */
+    P_GEN_LEN = P_GEN_REG + ORR_GENS, /* + ORR_GENS: note length, 0..10, 5 = as designed */
+    P_GEN_X = P_GEN_LEN + ORR_GENS,   /* + ORR_GENS: each generator's own control  */
+    NPARAM = P_GEN_X + ORR_GENS
 };
 #define P_SYNTH_FIRST P_WAVE
 #define P_SYNTH_N     (P_GLIDE + 1)
 #define P_MIX_FIRST   P_LVL_LIVE
-#define P_MIX_N       (NPARAM - P_LVL_LIVE)
+#define P_MIX_N       (P_DRIVE + 1 - P_LVL_LIVE)
 extern const uint8_t param_max[NPARAM], param_default[NPARAM];
 
 typedef struct {

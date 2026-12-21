@@ -190,8 +190,17 @@ static int tour(const char *dir)
     crank(BTN_A, 20, 16.0f, 0);
     snap(dir, "04_play");
     /* TANK */
-    ui_menu(2, VIEW_TANK); step(0, 0, 0); tap(BTN_DOWN); tap(BTN_A); crank(0, 4, 40.0f, 0);
+    ui_menu(2, VIEW_TANK); step(0, 0, 0); tap(BTN_DOWN); tap(BTN_RIGHT); crank(0, 4, 40.0f, 0);
     snap(dir, "05_tank");
+    /* generator pages: RAIN, then SILT */
+    for (int i = 0; i < 5; i++) tap(BTN_DOWN);
+    tap(BTN_A); tap(BTN_RIGHT); tap(BTN_DOWN); crank(0, 6, 40.0f, 0); idle(150, 0);
+    snap(dir, "13_gen_rain");
+    tap(BTN_B); tap(BTN_DOWN); tap(BTN_A); tap(BTN_RIGHT);
+    for (int i = 0; i < 5; i++) tap(BTN_UP);
+    crank(0, 3, 30.0f, 0); idle(240, 0);
+    snap(dir, "14_gen_silt");
+    tap(BTN_B); tap(BTN_B);
     /* SYNTH and MIXER */
     ui_menu(2, VIEW_SYNTH); step(0, 0, 0); tap(BTN_DOWN); tap(BTN_DOWN); tap(BTN_RIGHT);
     snap(dir, "11_synth");
@@ -213,7 +222,7 @@ static int tour(const char *dir)
     ui_menu(2, VIEW_ALBUM); step(0, 0, 0); tap(BTN_DOWN); tap(BTN_DOWN); tap(BTN_DOWN); tap(BTN_DOWN);
     tap(BTN_A); idle(300, 1);
     snap(dir, "10_scene_binary");
-    printf("tour: 12 screens in %s\n", dir);
+    printf("tour: 14 screens in %s\n", dir);
     return 0;
 }
 

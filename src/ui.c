@@ -12,7 +12,7 @@
 
 const char *const ui_view_names[VIEW_COUNT] = { "Play", "Tank", "Synth", "Mixer", "Album", "Slots", "Settings" };
 
-enum { S_BOOT, S_TITLE, S_INTRO, S_PLAY, S_TANK, S_ALBUM, S_SLOTS, S_SETTINGS, S_ABOUT, S_SYNTH, S_MIXER };
+enum { S_BOOT, S_TITLE, S_INTRO, S_PLAY, S_TANK, S_ALBUM, S_SLOTS, S_SETTINGS, S_ABOUT, S_SYNTH, S_MIXER, S_GEN };
 
 #define HOLD_F   15     /* 500 ms */
 #define SHORT_F  12     /* 400 ms */
@@ -47,7 +47,7 @@ static struct {
     settings_t set;
     int dhold[4]; uint8_t dfired[4];
     int tank_sel, album_sel, slot_sel, slot_menu, slot_choice, set_sel;
-    int synth_sel, mix_sel, mix_top;
+    int synth_sel, mix_sel, mix_top, gen_sel;
     float crank_menu;
     int pending_save;          /* slot + 1 while waiting for the stage   */
     slot_meta_t slot[4];
@@ -60,6 +60,12 @@ static struct {
     int accel_on;
     int pending_settings;      /* frames until the sound settings are saved */
 } U;
+
+#define GP_N   40
+#define GROWS  6
+typedef struct { float x, y, vx, vy, life, max; uint8_t pc; } gpart_t;
+static gpart_t gp[GP_N];
+static float gp_pulse;                       /* flashes when a note plays */
 
 static uint8_t filebuf[SAVE_MAX_BYTES];
 static piece_t tmp_piece;
@@ -84,7 +90,7 @@ static void settings_defaults(settings_t *s)
 
 static void settings_save(void)
 {
-    uint8_t b[4 + sizeof(settings_t)] = { 'O', 'R', 'S', '2' };
+    uint8_t b[4 + sizeof(settings_t)] = { 'O', 'R', 'S', '3' };
     memcpy(b + 4, &U.set, sizeof U.set);
     U.P->file_write("settings.bin", b, 4 + (int)sizeof U.set);
 }
@@ -94,7 +100,8 @@ static void settings_load(void)
     uint8_t b[8 + sizeof(settings_t)];
     settings_defaults(&U.set);
     int n = U.P->file_read("settings.bin", b, sizeof b);
-    if (n == 4 + (int)sizeof U.set && memcmp(b, "ORS2", 4) == 0) memcpy(&U.set, b + 4, sizeof U.set);
+    if (n == 4 + (int)sizeof U.set && memcmp(b, "ORS3", 4) == 0) memcpy(&U.set, b + 4, sizeof U.set);
+    else if (n == 4 + 6 + P_GEN_REG && memcmp(b, "ORS2", 4) == 0) memcpy(&U.set, b + 4, (size_t)(6 + P_GEN_REG));   /* before the generator pages */
     else if (n == 12 && memcmp(b, "ORS1", 4) == 0) {
         /* version 1: bpm, momentum, glide, osc mix, tilt, mic, speaker, first run */
         U.set.bpm = b[4]; U.set.momlen_10 = b[5];
@@ -477,7 +484,9 @@ static void tank_input(const ui_input_t *in)
     if (in->pushed & BTN_B) { go(S_PLAY); return; }
     if (in->pushed & BTN_UP) U.tank_sel = (U.tank_sel + ORR_GENS - 1) % ORR_GENS;
     if (in->pushed & BTN_DOWN) U.tank_sel = (U.tank_sel + 1) % ORR_GENS;
-    if (in->pushed & BTN_A) post(CMD_GEN_ON, U.tank_sel, !v->gen_on[U.tank_sel], 0, 0, 0);
+    if (in->pushed & BTN_A) { memset(gp, 0, sizeof gp); U.gen_sel = 0; go(S_GEN); return; }   /* its page */
+    if (in->pushed & BTN_LEFT) post(CMD_GEN_ON, U.tank_sel, 0, 0, 0, 0);
+    if (in->pushed & BTN_RIGHT) post(CMD_GEN_ON, U.tank_sel, 1, 0, 0, 0);
     U.crank_menu += in->crank;
     int d = v->gen_dens[U.tank_sel];
     while (U.crank_menu >= 30.0f) { U.crank_menu -= 30.0f; if (d < 10) d++; }
@@ -489,7 +498,7 @@ static void tank_input(const ui_input_t *in)
 static void tank_draw(void)
 {
     const view_t *v = music_view(U.M);
-    title_bar("TANK", "9 GENERATORS", "B BACK");
+    title_bar("TANK", "A OPENS  < > OFF/ON", "B BACK");
     for (int g = 0; g < ORR_GENS; g++) {
         int y = 18 + g * 24;
         if (g == U.tank_sel) gfx_frame(10, y, 380, 23, C_LIGHT);
@@ -746,6 +755,227 @@ static void params_draw(const char *title, const char *mid, int first, int n, in
     gfx_text_c(200, 222, F_SMALL, 1, C_LIGHT, param_help(first + sel));
 }
 
+/* ---- a generator's page: A on a TANK row ---------------------------------------- *
+ * Its own little world at the top, drawn from the notes it plays, and its
+ * settings below: on, density, level, register, note length and one of its own. */
+
+static const char *const gen_own[ORR_GENS] = {
+    "WANDER", "PATTERN", "ACID", "WAIT", "PULSES", "PATTERN", "GUSTS", "BUBBLES", "VOICES"
+};
+static const char *const gen_own_help[ORR_GENS] = {
+    "BIGGER LEAPS, A WIDER SKY", "THE ORDER OF THE ARPEGGIO", "HOW HARD THE FILTER SNAPS",
+    "HOW LONG BEFORE IT ANSWERS", "BELLS IN EACH CYCLE; AUTO AS COMPOSED", "WHEN THE BASS PLAYS",
+    "0 STEADY RAIN, 10 SQUALLS", "HOW MANY RISE AT ONCE", "NOTES IN EACH BREATH"
+};
+
+static void gp_spawn(const note_ev_t *e)
+{
+    gpart_t *p = NULL;
+    for (int i = 0; i < GP_N; i++) if (gp[i].life <= 0) { p = &gp[i]; break; }
+    gp_pulse = 1.0f;
+    if (!p) return;
+    float r = (float)((U.frame * 73 + (uint32_t)e->pc * 151) % 1000) * 0.001f;   /* 0..1 */
+    memset(p, 0, sizeof *p);
+    p->pc = e->pc;
+    switch (U.tank_sel) {
+    case GEN_RAIN:  p->x = 20 + r * 360; p->y = 30; p->vy = 3.2f; p->max = p->life = 26; break;   /* falls to the water */
+    case GEN_SILT: {                         /* a burst rises from one spot in the silt */
+        static float sx; static uint32_t sf;
+        if (U.frame - sf > 24) sx = 40 + r * 320;
+        sf = U.frame;
+        p->x = sx + (r - 0.5f) * 12; p->y = 106; p->vy = -0.9f; p->max = p->life = 80; break; /* rises to the surface */
+    }
+    case GEN_MOTE:  p->x = 40 + r * 320; p->y = 30 + (float)(e->pc % 12) * 6; p->vx = 0.3f; p->vy = -0.1f; p->max = p->life = 90; break;
+    case GEN_ECHO:  p->x = 360; p->y = 70; p->vx = -2.5f; p->max = p->life = 120; break;
+    case GEN_DRIFT: p->x = 380; p->y = 100 - (float)(e->pc % 12) * 5; p->vx = -2.0f; p->max = p->life = 180; break;
+    default:        p->max = p->life = 30; p->x = (float)(e->pc % 12); break;
+    }
+}
+
+static void gp_step(void)
+{
+    gp_pulse *= 0.85f;
+    for (int i = 0; i < GP_N; i++) {
+        gpart_t *p = &gp[i];
+        if (p->life <= 0) continue;
+        p->life -= 1.0f;
+        p->x += p->vx; p->y += p->vy;
+        if (U.tank_sel == GEN_RAIN && p->vy > 0 && p->y >= 104) { p->vy = 0; p->y = 104; p->life = p->max = 14; p->vx = 0.001f; }  /* splash */
+        if (U.tank_sel == GEN_SILT) {
+            p->x += sinf(p->life * 0.3f) * 0.4f;
+            if (p->vy < 0 && p->y <= 30) { p->vy = 0; p->y = 30; p->life = p->max = 16; p->vx = 0.001f; }   /* ripple */
+        }
+    }
+}
+
+static void gp_world(int g, int on)
+{
+    const int y0 = 16, y1 = 116;
+    float t = (float)U.frame;
+    switch (g) {
+    case GEN_RAIN:
+        gfx_dither(0, y0 + 1, GFX_W, 9, on ? 0.5f : 0.25f);               /* cloud */
+        for (int x = 0; x < GFX_W; x += 4)                                 /* water */
+            gfx_pixel(x + (int)(U.frame / 3 % 4), 106 + (int)(sinf((float)x * 0.05f + t * 0.05f) * 1.5f), C_LIGHT);
+        for (int i = 0; i < GP_N; i++) {
+            gpart_t *p = &gp[i];
+            if (p->life <= 0) continue;
+            if (p->vx == 0) gfx_vline((int)p->x, (int)p->y, 5, C_LIGHT);
+            else { int r = (int)((1.0f - p->life / p->max) * 14.0f) + 1; gfx_hline((int)p->x - r, (int)p->y + 2, 2 * r, C_LIGHT);
+                   if (r < 8) { gfx_pixel((int)p->x - r / 2, (int)p->y - r / 2, C_LIGHT); gfx_pixel((int)p->x + r / 2, (int)p->y - r / 2, C_LIGHT); } }
+        }
+        break;
+    case GEN_SILT:
+        for (int x = 0; x < GFX_W; x += 3)                                 /* the surface */
+            gfx_pixel(x, 30 + (int)(sinf((float)x * 0.04f + t * 0.03f) * 1.2f), C_LIGHT);
+        gfx_dither(0, 108, GFX_W, 8, 0.4f);                                /* the silt bed */
+        for (int i = 0; i < 12; i++) gfx_pixel((i * 97 + (int)(t * 0.2f)) % GFX_W, 104 - (i * 13) % 5, C_LIGHT);
+        for (int i = 0; i < GP_N; i++) {
+            gpart_t *p = &gp[i];
+            if (p->life <= 0) continue;
+            if (p->vx == 0 || p->vy < 0) gfx_circle((int)p->x, (int)p->y, p->y > 80 ? 2 : 3, 1, 0, 0, C_LIGHT);
+            else { int r = (int)((1.0f - p->life / p->max) * 18.0f) + 2; gfx_circle((int)p->x, 30, r, 1, 2, 2, C_LIGHT); }
+        }
+        break;
+    case GEN_MOTE:
+        for (int i = 0; i < 20; i++) gfx_pixel((i * 53 + (int)(t * 0.1f)) % GFX_W, y0 + 6 + (i * 37) % 90, C_LIGHT);
+        for (int i = 0; i < GP_N; i++) if (gp[i].life > 0) {
+            int s = gp[i].life > gp[i].max - 10 ? 4 : 2;
+            gfx_fill((int)gp[i].x, (int)gp[i].y, s, s, C_LIGHT);
+        }
+        break;
+    case GEN_ORBIT: {
+        gfx_circle(200, 66, 40, 1, 0, 0, C_LIGHT);
+        gfx_disc(200, 66, 6 + (int)(gp_pulse * 4), C_LIGHT);
+        float a = t * 0.06f;
+        gfx_disc(200 + (int)(sinf(a) * 40), 66 - (int)(cosf(a) * 40), 4, C_LIGHT);
+        gfx_circle(200, 66, 46 + (int)(gp_pulse * 6), 1, 2, 4, C_LIGHT);
+        break;
+    }
+    case GEN_DRIFT:
+        for (int x = 0; x < GFX_W; x++) gfx_pixel(x, 66 + (int)(sinf((float)x * 0.03f + t * 0.04f) * (6 + gp_pulse * 14)), C_LIGHT);
+        for (int i = 0; i < GP_N; i++) if (gp[i].life > 0) gfx_fill((int)gp[i].x, (int)gp[i].y, 6, 2, C_LIGHT);
+        break;
+    case GEN_ECHO:
+        gfx_disc(40, 70, 6, C_LIGHT);
+        gfx_circle(360, 70, 6, 1, 0, 0, C_LIGHT);
+        for (int i = 0; i < GP_N; i++) if (gp[i].life > 0) {
+            int r = (int)((1.0f - gp[i].life / gp[i].max) * 60.0f);
+            gfx_arc(360, 70, r + 8, 1, 3.6f, 5.8f, C_LIGHT);
+        }
+        break;
+    case GEN_CHIME:
+        for (int i = 0; i < 12; i++) {
+            float a = (float)i * ORR_TAU / 12.0f;
+            int x = 200 + (int)(sinf(a) * 40), y = 66 - (int)(cosf(a) * 40);
+            int lit = 0;
+            for (int k = 0; k < GP_N; k++) if (gp[k].life > 0 && (int)gp[k].x == i) lit = 1;
+            if (lit) gfx_disc(x, y, 5, C_LIGHT); else gfx_circle(x, y, 3, 1, 0, 0, C_LIGHT);
+        }
+        break;
+    case GEN_ROOT:
+        gfx_fill(160, 104, 80, 6, C_LIGHT);
+        for (int i = 0; i < GP_N; i++) if (gp[i].life > 0) {
+            int r = (int)((1.0f - gp[i].life / gp[i].max) * 80.0f) + 8;
+            gfx_arc(200, 108, r, 1, -1.4f, 1.4f, C_LIGHT);
+        }
+        break;
+    case GEN_SWELL: {
+        int r = 18 + (int)((sinf(t * 0.025f) * 0.5f + 0.5f) * 22.0f) + (int)(gp_pulse * 6);
+        gfx_halo(200, 66, r, 12, on ? 0.5f : 0.25f);
+        gfx_circle(200, 66, r, 1, 0, 0, C_LIGHT);
+        break;
+    }
+    }
+    if (!on) gfx_text_c(200, 60, F_MAIN, 1, C_LIGHT, "OFF  -  A TO SWITCH ON");
+    gfx_hline(0, y1 + 2, GFX_W, C_LIGHT);
+}
+
+static int gen_row_param(int row)
+{
+    int g = U.tank_sel;
+    return row == 2 ? P_LVL_GEN + g : row == 3 ? P_GEN_REG + g : row == 4 ? P_GEN_LEN + g : P_GEN_X + g;
+}
+
+static void gen_own_value(int g, int v, char *out, int n)
+{
+    static const char *const orbit[4] = { "AUTO", "UP", "DOWN", "RANDOM" };
+    static const char *const root[5] = { "AUTO", "BAR", "HALF BAR", "BEAT", "EIGHTHS" };
+    switch (g) {
+    case GEN_ORBIT: snprintf(out, (size_t)n, "%s", orbit[v & 3]); return;
+    case GEN_ROOT: snprintf(out, (size_t)n, "%s", root[v % 5]); return;
+    case GEN_CHIME: case GEN_SWELL:
+        if (v == 0) snprintf(out, (size_t)n, "AUTO"); else snprintf(out, (size_t)n, "%d", v); return;
+    case GEN_ECHO: { int t = 4 + (16 * v) / 5; snprintf(out, (size_t)n, "ABOUT %d.%d S", t / 10, t % 10); return; }
+    default: snprintf(out, (size_t)n, "%d", v); return;
+    }
+}
+
+static void gen_input(const ui_input_t *in)
+{
+    const view_t *v = music_view(U.M);
+    int g = U.tank_sel;
+    post(CMD_INPUT, 0, U.octave, 0, 0, 0);
+    if (in->pushed & BTN_B) { go(S_TANK); return; }
+    if (in->pushed & BTN_UP) U.gen_sel = (U.gen_sel + GROWS - 1) % GROWS;
+    if (in->pushed & BTN_DOWN) U.gen_sel = (U.gen_sel + 1) % GROWS;
+    int d = 0;
+    if (in->pushed & BTN_LEFT) d = -1;
+    if (in->pushed & BTN_RIGHT) d = 1;
+    U.crank_menu += in->crank;
+    float step = U.gen_sel == 1 ? 30.0f : 20.0f;
+    while (U.crank_menu >= step) { U.crank_menu -= step; d++; }
+    while (U.crank_menu <= -step) { U.crank_menu += step; d--; }
+    if (U.gen_sel == 0) {
+        if ((in->pushed & BTN_A) || d) post(CMD_GEN_ON, g, d ? d > 0 : !v->gen_on[g], 0, 0, 0);
+    } else if (U.gen_sel == 1) {
+        int dn = (int)v->gen_dens[g] + d;
+        if (in->pushed & BTN_A) dn = v->gen_dens[g] >= 10 ? 0 : dn + 1;
+        dn = dn < 0 ? 0 : dn > 10 ? 10 : dn;
+        if (dn != v->gen_dens[g]) post(CMD_GEN_DENS, g, dn, 0, 0, 0);
+        if (dn > 0 && !v->gen_on[g] && d > 0) post(CMD_GEN_ON, g, 1, 0, 0, 0);
+    } else {
+        int p = gen_row_param(U.gen_sel);
+        if (d) param_change(p, d);
+        if (in->pushed & BTN_A) param_change(p, U.set.param[p] >= param_max[p] ? -param_max[p] : 1);
+    }
+}
+
+static void gen_draw(void)
+{
+    const view_t *v = music_view(U.M);
+    int g = U.tank_sel;
+    title_bar("< TANK", gen_names[g], "B BACK");
+    gp_world(g, v->gen_on[g]);
+    static const char *const rowname[GROWS] = { "ON", "DENSITY", "LEVEL", "REGISTER", "NOTE LENGTH", 0 };
+    static const char *const rowhelp[GROWS - 1] = { "A SWITCHES IT ON OR OFF", "HOW OFTEN IT PLAYS",
+        "ITS VOLUME; 7 IS AS DESIGNED", "OCTAVES UP OR DOWN", "SHORTER OR LONGER NOTES; 5 AS DESIGNED" };
+    for (int r = 0; r < GROWS; r++) {
+        int y = 122 + r * 15;
+        int s = r == U.gen_sel, c = s ? C_DARK : C_LIGHT;
+        if (s) gfx_fill(10, y, 380, 14, C_LIGHT);
+        gfx_text(20, y + 3, F_MAIN, 1, c, r == 5 ? gen_own[g] : rowname[r]);
+        int val, mx;
+        char t[24];
+        if (r == 0) { val = v->gen_on[g]; mx = 1; snprintf(t, sizeof t, "%s", val ? "ON" : "OFF"); }
+        else if (r == 1) { val = v->gen_dens[g]; mx = 10; snprintf(t, sizeof t, "%d", val); }
+        else {
+            int p = gen_row_param(r);
+            val = U.set.param[p]; mx = param_max[p];
+            if (r == 3) { int o = val - 2; if (o) snprintf(t, sizeof t, "%+d OCT", o); else snprintf(t, sizeof t, "AS DESIGNED"); }
+            else if (r == 5) gen_own_value(g, val, t, sizeof t);
+            else snprintf(t, sizeof t, "%d", val);
+        }
+        if (r > 0) {
+            int w = 120, bx = 150;
+            gfx_frame(bx, y + 3, w, 8, c);
+            gfx_fill(bx + 2, y + 5, (w - 4) * val / mx, 4, c);
+        }
+        gfx_text_r(380, y + 3, F_MAIN, 1, c, t);
+    }
+    gfx_text_c(200, 230, F_SMALL, 1, C_LIGHT, U.gen_sel == 5 ? gen_own_help[g] : rowhelp[U.gen_sel]);
+}
+
 /* ---- SETTINGS / ABOUT ------------------------------------------------------------------ */
 #define NSET 6
 #define SET_ABOUT 5
@@ -904,7 +1134,7 @@ void ui_menu(int item, int value)
 int ui_menu_sync(int *key, int *scale, int *view)
 {
     const view_t *v = music_view(U.M);
-    int vv = U.screen == S_TANK ? VIEW_TANK : U.screen == S_ALBUM ? VIEW_ALBUM :
+    int vv = (U.screen == S_TANK || U.screen == S_GEN) ? VIEW_TANK : U.screen == S_ALBUM ? VIEW_ALBUM :
              U.screen == S_SYNTH ? VIEW_SYNTH : U.screen == S_MIXER ? VIEW_MIXER :
              U.screen == S_SLOTS ? VIEW_SLOTS : (U.screen == S_SETTINGS || U.screen == S_ABOUT) ? VIEW_SETTINGS : VIEW_PLAY;
     int ch = v->key != U.menu_key || v->scale != U.menu_scale || vv != U.menu_view;
@@ -948,8 +1178,12 @@ void ui_frame(const ui_input_t *in)
     }
 
     note_ev_t e;
-    while (music_event(U.M, &e)) if (U.screen == S_PLAY) part_spawn(&e);
+    while (music_event(U.M, &e)) {
+        if (U.screen == S_PLAY) part_spawn(&e);
+        else if (U.screen == S_GEN && e.gen == U.tank_sel) gp_spawn(&e);
+    }
     part_step(U.accel_on ? in->ax : 0.0f);
+    if (U.screen == S_GEN) gp_step();
 
     gfx_clear(C_DARK);
     switch (U.screen) {
@@ -978,6 +1212,7 @@ void ui_frame(const ui_input_t *in)
         if (U.screen == S_PLAY) play_draw(in);
         break;
     case S_TANK: tank_input(in); if (U.screen == S_TANK) tank_draw(); break;
+    case S_GEN: gen_input(in); if (U.screen == S_GEN) gen_draw(); break;
     case S_ALBUM: album_input(in); if (U.screen == S_ALBUM) album_draw(in); break;
     case S_SLOTS: slots_input(in); if (U.screen == S_SLOTS) slots_draw(); break;
     case S_SETTINGS: settings_input(in); if (U.screen == S_SETTINGS) settings_draw(); break;

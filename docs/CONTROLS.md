@@ -43,7 +43,7 @@ Docking the crank hands the piece to album mode: the live voice stops taking inp
 
 ## TANK
 
-Up/Down picks a generator, the crank sets its density (one step per 30°), A switches it on or off, B returns.
+Up/Down picks a generator, the crank sets its density (one step per 30°), Left switches it off and Right on, **A opens its page**, B returns.
 
 | Generator | What it plays | At the start |
 |-----------|---------------|--------------|
@@ -56,6 +56,33 @@ Up/Down picks a generator, the crank sets its density (one step per 30°), A swi
 | RAIN  | pizzicato rainfall, off the grid, coming in gusts | off |
 | SILT  | a pond: something stirs the silt and a few bubbles rise, each a little higher; sometimes the surface rings | off |
 | SWELL | a slow pad that breathes in a chord tone every two bars (two from 6) | off |
+
+## A generator's page
+
+A on a TANK row. The top half is the generator's own little world, drawn from the notes it plays: RAIN falls from a cloud and splashes on the water, SILT's bubbles rise from the silt bed in bursts and ripple the surface, ROOT pulses up from the floor, SWELL breathes, and so on. Below are six rows. Up/Down picks one; Left/Right, A or the crank change it; B goes back to TANK.
+
+| Row | What it does |
+|-----|--------------|
+| ON | A switches it on or off |
+| DENSITY | how often it plays, 0–10 (as the crank in TANK) |
+| LEVEL | its volume, 0–10, 7 = as designed (as in MIXER) |
+| REGISTER | −2 to +2 octaves |
+| NOTE LENGTH | 0–10, 5 = as designed |
+| its own | see below |
+
+| Generator | Own control | Range (as designed) |
+|-----------|-------------|---------------------|
+| MOTE  | WANDER: bigger leaps, a wider range | 0–10 (0) |
+| ORBIT | PATTERN | AUTO, UP, DOWN, RANDOM (AUTO) |
+| DRIFT | ACID: how hard the filter snaps | 0–10 (5) |
+| ECHO  | WAIT: how long before it answers | 0–10, about 0.4–5.4 s (5, about 2 s) |
+| CHIME | PULSES: bells in each euclidean cycle | AUTO, 1–7 (AUTO) |
+| ROOT  | PATTERN | AUTO, BAR, HALF BAR, BEAT, EIGHTHS (AUTO) |
+| RAIN  | GUSTS: 0 steady, 10 squalls | 0–10 (5) |
+| SILT  | BUBBLES: how many rise at once | 0–10 (5) |
+| SWELL | VOICES: notes in each breath | AUTO, 1–3 (AUTO) |
+
+ON and DENSITY belong to the piece (saved in slots); the other four are sound settings, saved with the settings. At their defaults every generator plays exactly as before, so the album scenes are unchanged unless you change them.
 
 ## SYNTH
 

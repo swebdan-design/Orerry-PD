@@ -120,14 +120,26 @@ static int update(void *ud)
         float z;
         pd->system->getAccelerometer(&in.ax, &in.ay, &z);
     }
-    gfx_target(pd->graphics->getFrame());
+    uint8_t *fb = pd->graphics->getFrame();
+    gfx_target(fb);
     ui_frame(&in);
     if (ui_menu_sync(&k, &s, &v)) {
         pd->system->setMenuItemValue(mi_key, k);
         pd->system->setMenuItemValue(mi_scale, s);
         pd->system->setMenuItemValue(mi_view, v);
     }
-    pd->graphics->markUpdatedRows(0, LCD_ROWS - 1);
+    /* only rows that changed go to the display, as on ETCH CRANK */
+    {
+        static uint8_t prev[LCD_ROWS * LCD_ROWSIZE];
+        static int full;
+        int r0 = -1;
+        if (++full >= ORR_FPS) { full = 0; memset(prev, 0x5A, sizeof prev); }   /* everything once a second */
+        for (int r = 0; r <= LCD_ROWS; r++) {
+            int ch = r < LCD_ROWS && memcmp(prev + r * LCD_ROWSIZE, fb + r * LCD_ROWSIZE, LCD_ROWSIZE) != 0;
+            if (ch) { memcpy(prev + r * LCD_ROWSIZE, fb + r * LCD_ROWSIZE, LCD_ROWSIZE); if (r0 < 0) r0 = r; }
+            else if (r0 >= 0) { pd->graphics->markUpdatedRows(r0, r - 1); r0 = -1; }
+        }
+    }
     return 1;
 }
 

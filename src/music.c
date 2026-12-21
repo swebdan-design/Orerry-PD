@@ -11,10 +11,16 @@ const char *const gen_names[ORR_GENS] = { "MOTE", "ORBIT", "DRIFT", "ECHO", "CHI
 /*                                         WAVE DET SUB RES BRI ATK VIB GLIDE */
 const uint8_t param_max[NPARAM]     = { 10, 10, 10, 10, 10, 10, 10, 20,
     10, 10,  10, 10, 10, 10, 10, 10, 10, 10, 10,     /* levels: live, rings, gens */
-    10, 10, 10, 5, 10, 10, 10, 10 };                 /* REV SPACE DLY TIME FB WOB TONE DRIVE */
+    10, 10, 10, 5, 10, 10, 10, 10,                   /* REV SPACE DLY TIME FB WOB TONE DRIVE */
+    4, 4, 4, 4, 4, 4, 4, 4, 4,                       /* register, per generator */
+    10, 10, 10, 10, 10, 10, 10, 10, 10,              /* note length */
+    10, 3, 10, 10, 7, 4, 10, 10, 3 };                /* own: WANDER PATTERN ACID WAIT PULSES PATTERN GUSTS BUBBLES VOICES */
 const uint8_t param_default[NPARAM] = { 7, 2, 0, 4, 5, 0, 0, 0,
     7, 7,  7, 7, 7, 7, 7, 7, 7, 7, 7,
-    5, 6, 5, 2, 5, 3, 10, 0 };
+    5, 6, 5, 2, 5, 3, 10, 0,
+    2, 2, 2, 2, 2, 2, 2, 2, 2,
+    5, 5, 5, 5, 5, 5, 5, 5, 5,
+    0, 0, 5, 5, 0, 0, 5, 5, 0 };
 
 #define LIVE_ID   4
 #define CMDQ      128
@@ -72,6 +78,9 @@ struct music {
     uint32_t tick16;
     /* generators */
     uint8_t gen_on[ORR_GENS], gen_dens[ORR_GENS];
+    int8_t  gen_oct[ORR_GENS];         /* register: octaves from as designed  */
+    float   gen_len[ORR_GENS];         /* note length multiplier              */
+    uint8_t gen_x[ORR_GENS];           /* each generator's own control        */
     int   mote_last;
     int   orbit_pat, orbit_idx, orbit_change;
     voice_t *orbit_v;
@@ -321,6 +330,18 @@ static int chord_pc(music_t *m)
 static float pan_rand(music_t *m) { return (orr_randf(&m->rng) - 0.5f) * 1.2f; }
 
 /* ---- generators ---------------------------------------------------------------- */
+/* a generator's note, with its register and note length applied */
+static voice_t *gnote(music_t *m, int g, int type, int midi, float vel, float pan)
+{
+    midi += 12 * m->gen_oct[g];
+    if (midi < 24) midi += 12;
+    if (midi > 108) midi -= 12;
+    voice_t *v = dsp_note(&m->dsp, type, harm_midi_hz((float)midi), vel, pan, g);
+    float len = m->gen_len[g];
+    if (len != 1.0f && v->env_rel > 0.0f && v->env_rel < 1.0f) v->env_rel = powf(v->env_rel, 1.0f / len);
+    return v;
+}
+
 static void gen_mote(music_t *m)
 {
     float eff = eff_density(m, GEN_MOTE);
@@ -330,16 +351,19 @@ static void gen_mote(music_t *m)
     if (m->mote_last < reg - 12 || m->mote_last > reg + 12) m->mote_last = harm_snap(m->key, m->scale, reg);
     /* first-order Markov step: seconds and thirds most likely */
     static const int8_t steps[8] = { -2, -1, -1, 1, 1, 2, 2, 3 };
-    int cand = harm_step(m->key, m->scale, m->mote_last, steps[orr_randn(&m->rng, 8)]);
+    int st = steps[orr_randn(&m->rng, 8)];
+    if (orr_randf(&m->rng) < (float)m->gen_x[GEN_MOTE] * 0.07f) st *= 2 + orr_randn(&m->rng, 2);   /* WANDER: leaps */
+    int cand = harm_step(m->key, m->scale, m->mote_last, st);
     if (m->chord.npcs && !harm_chord_has(&m->chord, cand) && orr_randf(&m->rng) < 0.7f) {
         int up = harm_step(m->key, m->scale, cand, 1), dn = harm_step(m->key, m->scale, cand, -1);
         if (harm_chord_has(&m->chord, up)) cand = up;
         else if (harm_chord_has(&m->chord, dn)) cand = dn;
     }
-    if (cand < reg - 14) cand = harm_step(m->key, m->scale, cand, 3);
-    if (cand > reg + 14) cand = harm_step(m->key, m->scale, cand, -3);
+    int span = 14 + 2 * m->gen_x[GEN_MOTE];
+    if (cand < reg - span) cand = harm_step(m->key, m->scale, cand, 3);
+    if (cand > reg + span) cand = harm_step(m->key, m->scale, cand, -3);
     m->mote_last = cand;
-    dsp_note(&m->dsp, VT_BELL, harm_midi_hz((float)cand), 0.16f, pan_rand(m), GEN_MOTE);
+    gnote(m, GEN_MOTE, VT_BELL, cand, 0.16f, pan_rand(m));
     ev_push(m, GEN_MOTE, nearest_ring(m), cand % 12, 120);
 }
 
@@ -360,13 +384,13 @@ static void gen_orbit(music_t *m, float avgm)
     for (int i = 0; i < np; i++) for (int j = i + 1; j < np; j++)
         if (pcs[j] < pcs[i]) { int t = pcs[i]; pcs[i] = pcs[j]; pcs[j] = t; }
     for (int o = 0; o < 2; o++) for (int i = 0; i < np; i++) notes[nn++] = 60 + 12 * o + pcs[i];
-    int idx;
-    if (m->orbit_pat == 0) idx = m->orbit_idx % nn;
-    else if (m->orbit_pat == 1) idx = nn - 1 - (m->orbit_idx % nn);
+    int idx, pat = m->gen_x[GEN_ORBIT] ? m->gen_x[GEN_ORBIT] - 1 : m->orbit_pat;   /* PATTERN: AUTO, UP, DOWN, RANDOM */
+    if (pat == 0) idx = m->orbit_idx % nn;
+    else if (pat == 1) idx = nn - 1 - (m->orbit_idx % nn);
     else idx = orr_randn(&m->rng, nn);
     m->orbit_idx++;
     if (orr_randf(&m->rng) > 0.35f + eff * 0.065f) return;
-    dsp_note(&m->dsp, VT_PLUCK, harm_midi_hz((float)notes[idx]), 0.13f, pan_rand(m) * 0.6f, GEN_ORBIT);
+    gnote(m, GEN_ORBIT, VT_PLUCK, notes[idx], 0.13f, pan_rand(m) * 0.6f);
     ev_push(m, GEN_ORBIT, nearest_ring(m), notes[idx] % 12, 90);
 }
 
@@ -426,13 +450,13 @@ static void gen_drift(music_t *m)
     int prob = (m->drift_p.prob[step] & 0x0F) + 1;
     if (orr_randf(&m->rng) > keep * (float)prob / 8.0f) return;
     int midi = harm_snap(m->key, m->scale, 24 + m->drift_p.note[step] % 24 + 12);
-    float hz = harm_midi_hz((float)midi);
     float vel = fl & STEP_ACCENT ? 0.2f : 0.14f;
     if (alive && m->drift_prev_slide) {
-        m->drift_v->freq_target = hz;               /* slide into it */
+        m->drift_v->freq_target = harm_midi_hz((float)(midi + 12 * m->gen_oct[GEN_DRIFT]));   /* slide into it */
     } else {
         if (alive) dsp_release(m->drift_v, 0.03f);
-        m->drift_v = dsp_note(&m->dsp, VT_ACID, hz, vel, -0.15f, GEN_DRIFT);
+        m->drift_v = gnote(m, GEN_DRIFT, VT_ACID, midi, vel, -0.15f);
+        m->drift_v->fenv_amt *= (float)m->gen_x[GEN_DRIFT] / 5.0f;   /* ACID */
     }
     m->drift_prev_slide = (fl & STEP_SLIDE) != 0;
     m->drift_level = vel * 5.0f;
@@ -450,11 +474,13 @@ static void gen_chime(music_t *m)
     if (eff <= 0) return;
     if (m->tick16 % 128 == 0 && m->tick16) m->chime_rot = (m->chime_rot + 1) % m->chime_n;
     int i = (int)((m->tick16 + (uint32_t)m->chime_rot) % (uint32_t)m->chime_n);
-    if (!euclid_hit(m->chime_k, m->chime_n, i)) return;
+    int k = m->gen_x[GEN_CHIME] ? m->gen_x[GEN_CHIME] : m->chime_k;   /* PULSES: 0 = as composed */
+    if (k > m->chime_n) k = m->chime_n;
+    if (!euclid_hit(k, m->chime_n, i)) return;
     if (orr_randf(&m->rng) > 0.2f + eff * 0.08f) return;
     int pc = chord_pc(m);
     int midi = harm_snap(m->key, m->scale, 84 + ((pc - 84 % 12) + 12) % 12);
-    dsp_note(&m->dsp, VT_FMBELL, harm_midi_hz((float)midi), 0.055f, pan_rand(m), GEN_CHIME);
+    gnote(m, GEN_CHIME, VT_FMBELL, midi, 0.055f, pan_rand(m));
     ev_push(m, GEN_CHIME, nearest_ring(m), pc, 100);
 }
 
@@ -470,7 +496,12 @@ static void gen_root(music_t *m)
         return;
     }
     int t = (int)(m->tick16 % 16);
-    int play = t == 0 || (eff >= 3.0f && t == 8) || (eff >= 6.0f && t % 4 == 0);
+    int play, rp = m->gen_x[GEN_ROOT];   /* PATTERN: AUTO, BAR, HALF BAR, BEAT, EIGHTHS */
+    if (rp == 1) play = t == 0;
+    else if (rp == 2) play = t % 8 == 0;
+    else if (rp == 3) play = t % 4 == 0;
+    else if (rp == 4) play = t % 2 == 0;
+    else play = t == 0 || (eff >= 3.0f && t == 8) || (eff >= 6.0f && t % 4 == 0);
     int fifth = eff >= 8.0f && (t == 6 || t == 14) && orr_randf(&m->rng) < 0.5f;
     if (!play && !fifth) return;
     int pc = m->chord.pcs[0];
@@ -480,7 +511,7 @@ static void gen_root(music_t *m)
         midi = harm_snap(m->key, m->scale, midi + 12);   /* an octave lift now and then */
     if (root_alive(m)) dsp_release(m->root_v, 0.06f);
     float vel = 0.2f + orr_randf(&m->rng) * 0.05f;
-    m->root_v = dsp_note(&m->dsp, VT_BASS, harm_midi_hz((float)midi), vel, 0.0f, GEN_ROOT);
+    m->root_v = gnote(m, GEN_ROOT, VT_BASS, midi, vel, 0.0f);
     if (!fifth) m->root_midi = midi;
     ev_push(m, GEN_ROOT, -1, midi % 12, 100);
 }
@@ -492,14 +523,15 @@ static void gen_rain(music_t *m)
     if (eff <= 0) return;
     m->rain_ph += 1.0f / (ORR_FPS * 23.0f);              /* a gust every ~23 s */
     if (m->rain_ph >= 1.0f) m->rain_ph -= 1.0f;
-    float gust = 0.55f + 0.45f * sinf(m->rain_ph * ORR_TAU);
+    float gd = (float)m->gen_x[GEN_RAIN] * 0.09f;          /* GUSTS: 0 steady, 10 squalls */
+    float gust = 1.0f - gd + gd * sinf(m->rain_ph * ORR_TAU);
     if (orr_randf(&m->rng) >= eff * 0.045f * gust) return;
     int pc = chord_pc(m);
     int oct = 6 + orr_randn(&m->rng, 2);
     int midi = harm_snap(m->key, m->scale, 12 * oct + pc);
     float vel = 0.09f + orr_randf(&m->rng) * 0.13f;
     float pan = (orr_randf(&m->rng) - 0.5f) * 1.8f;
-    dsp_note(&m->dsp, VT_PIZZ, harm_midi_hz((float)midi), vel, pan, GEN_RAIN);
+    gnote(m, GEN_RAIN, VT_PIZZ, midi, vel, pan);
     ev_push(m, GEN_RAIN, orr_randn(&m->rng, ORR_RINGS), midi % 12, (int)(vel * 900));
 }
 
@@ -513,19 +545,19 @@ static void gen_silt(music_t *m)
         if (--m->silt_wait > 0) return;
         m->silt_note = harm_step(m->key, m->scale, m->silt_note, 1 + orr_randn(&m->rng, 2));
         float vel = 0.07f + orr_randf(&m->rng) * 0.05f;
-        dsp_note(&m->dsp, VT_BUBBLE, harm_midi_hz((float)m->silt_note), vel,
-                 (orr_randf(&m->rng) - 0.5f) * 1.0f, GEN_SILT);
+        gnote(m, GEN_SILT, VT_BUBBLE, m->silt_note, vel, (orr_randf(&m->rng) - 0.5f) * 1.0f);
         ev_push(m, GEN_SILT, nearest_ring(m), m->silt_note % 12, 80);
         m->silt_wait = 2 + orr_randn(&m->rng, 6);
         if (--m->silt_burst == 0 && orr_randf(&m->rng) < 0.35f) {
             int pc = chord_pc(m);
             int midi = harm_snap(m->key, m->scale, 48 + pc);
-            dsp_note(&m->dsp, VT_BELL, harm_midi_hz((float)midi), 0.05f, 0.0f, GEN_SILT);
+            gnote(m, GEN_SILT, VT_BELL, midi, 0.05f, 0.0f);
         }
         return;
     }
     if (orr_randf(&m->rng) >= eff * 0.007f) return;
-    m->silt_burst = 2 + orr_randn(&m->rng, 4);
+    int bx = m->gen_x[GEN_SILT];                          /* BUBBLES: how many rise at once */
+    m->silt_burst = 1 + bx / 3 + orr_randn(&m->rng, bx / 2 + 2);
     m->silt_wait = 1;
     m->silt_note = harm_snap(m->key, m->scale, 55 + orr_randn(&m->rng, 12));
 }
@@ -541,11 +573,16 @@ static void gen_swell(music_t *m)
         dsp_release(m->swell_v, 3.0f);
     int pc = chord_pc(m);
     int midi = harm_snap(m->key, m->scale, 55 + ((pc - 55 % 12) + 12) % 12);
-    m->swell_v = dsp_note(&m->dsp, VT_PAD, harm_midi_hz((float)midi), 0.075f, -0.3f, GEN_SWELL);
+    m->swell_v = gnote(m, GEN_SWELL, VT_PAD, midi, 0.075f, -0.3f);
     ev_push(m, GEN_SWELL, -1, midi % 12, 60);
-    if (eff >= 6.0f) {
+    int nv = m->gen_x[GEN_SWELL] ? m->gen_x[GEN_SWELL] : (eff >= 6.0f ? 2 : 1);   /* VOICES: 0 = by density */
+    if (nv >= 3) {
+        int up2 = harm_step(m->key, m->scale, midi, 4);
+        gnote(m, GEN_SWELL, VT_PAD, up2, 0.045f, 0.0f);
+    }
+    if (nv >= 2) {
         int up = harm_step(m->key, m->scale, midi, 2);
-        dsp_note(&m->dsp, VT_PAD, harm_midi_hz((float)up), 0.055f, 0.3f, GEN_SWELL);
+        gnote(m, GEN_SWELL, VT_PAD, up, 0.055f, 0.3f);
     }
 }
 
@@ -588,6 +625,7 @@ static void echo_listen(music_t *m, int onset, int deg, int oct, float e)
         }
         m->ans_i = 0; m->ans_t = 0;
         m->ans_wait = 30 + orr_randn(&m->rng, 61);  /* answers within 1-3 s */
+        m->ans_wait = (int)((float)m->ans_wait * (0.2f + 0.16f * (float)m->gen_x[GEN_ECHO]));   /* WAIT */
     }
     m->ph_answered = 1;
     m->ph_n = 0;
@@ -602,7 +640,7 @@ static void echo_play(music_t *m)
         if (m->ans_v && m->ans_v->type == VT_ECHO && m->ans_v->gen_id == GEN_ECHO)
             dsp_release(m->ans_v, 0.15f);
         int midi = harm_degree_midi(m->key, m->scale, n->deg, n->oct, BASE_MIDI);
-        m->ans_v = dsp_note(&m->dsp, VT_ECHO, harm_midi_hz((float)midi), 0.2f, 0.25f, GEN_ECHO);
+        m->ans_v = gnote(m, GEN_ECHO, VT_ECHO, midi, 0.2f, 0.25f);
         m->ans_v->mix = m->osc_mix;
         ev_push(m, GEN_ECHO, nearest_ring(m), midi % 12, 110);
     }
@@ -858,6 +896,9 @@ static void param_set(music_t *m, int id, int val)
     case P_DRIVE: d->drive = v * 0.1f; break;
     default:
         if (id >= P_LVL_GEN && id < P_LVL_GEN + ORR_GENS) d->lvl_gen[id - P_LVL_GEN] = v / 7.0f;
+        else if (id >= P_GEN_REG && id < P_GEN_REG + ORR_GENS) m->gen_oct[id - P_GEN_REG] = (int8_t)((int)v - 2);
+        else if (id >= P_GEN_LEN && id < P_GEN_LEN + ORR_GENS) m->gen_len[id - P_GEN_LEN] = powf(2.0f, (v - 5.0f) / 2.5f);
+        else if (id >= P_GEN_X && id < P_GEN_X + ORR_GENS) m->gen_x[id - P_GEN_X] = (uint8_t)v;
         break;
     }
 }

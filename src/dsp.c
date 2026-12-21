@@ -189,7 +189,12 @@ voice_t *dsp_note(dsp_t *d, int type, float hz, float vel, float pan, int gen_id
     return v;
 }
 
-/* one voice into L/R (dry) and SL/SR (send) */
+/* one voice into L/R (dry) and SL/SR (send).  Three passes over the block,
+ * so the voice type is decided once a block, not once a sample:
+ *   1. pitch glide -> phase increment per sample
+ *   2. the oscillator (and filter) for this voice type
+ *   3. envelope, gain, pan and the sends */
+static float vb_dt[ORR_BLOCK], vb_s[ORR_BLOCK];
 static void voice_run(voice_t *v, float *L, float *R, float *SL, float *SR, int n)
 {
     const float inv_sr = 1.0f / ORR_SR;
@@ -198,107 +203,139 @@ static void voice_run(voice_t *v, float *L, float *R, float *SL, float *SR, int 
     pl *= lv; pr *= lv;
     float sl = pl * v->send, sr = pr * v->send;
     int one_shot = v->type != VT_DRONE;
-    /* filter coefficients once a block (32 samples, 0.7 ms): zero-delay-feedback
-     * SVF, g = tan(pi fc / sr) */
-    float fa1 = 0, fa2 = 0, fa3 = 0;
-    if (v->type == VT_DRONE || v->type == VT_PLUCK || v->type == VT_ACID || v->type == VT_ECHO ||
-        v->type == VT_PIZZ || v->type == VT_PAD) {
+    float *dtb = vb_dt, *sb = vb_s;
+    if (n > ORR_BLOCK) n = ORR_BLOCK;
+
+    /* 1. pitch */
+    {
+        float f = v->freq, ft = v->freq_target, gl = v->glide;
+        for (int i = 0; i < n; i++) { f += (ft - f) * gl; dtb[i] = f * inv_sr; }
+        v->freq = f;
+    }
+
+    /* 2. the oscillator */
+    switch (v->type) {
+    case VT_BELL: {
+        float ph = v->ph1;
+        for (int i = 0; i < n; i++) {
+            sb[i] = sin01(ph) * 0.8f + sin01(wrap01(ph * 2.0f)) * 0.12f;
+            ph = wrap01(ph + dtb[i]);
+        }
+        v->ph1 = ph;
+        break;
+    }
+    case VT_FMBELL: {
+        float ph = v->ph1, phm = v->phm, fe = v->fenv, fd = v->fenv_dec;
+        for (int i = 0; i < n; i++) {
+            float idx = 2.2f * fe;
+            fe *= fd;
+            float m = sin01(phm) * idx;
+            sb[i] = sin01(wrap01(ph + m * 0.159f + 4.0f)) * 0.7f;
+            ph = wrap01(ph + dtb[i]);
+            phm = wrap01(phm + dtb[i] * 3.5f);
+        }
+        v->ph1 = ph; v->phm = phm; v->fenv = fe;
+        break;
+    }
+    case VT_BASS: {
+        float ph = v->ph1;
+        for (int i = 0; i < n; i++) {
+            float a = sin01(ph) + 0.22f * sin01(wrap01(ph * 2.0f));
+            float aa = fabsf(a);
+            sb[i] = a * (1.0f - 0.35f * aa + 0.12f * aa * aa);   /* ~ a / (1 + 0.35|a|), no divide */
+            ph = wrap01(ph + dtb[i]);
+        }
+        v->ph1 = ph;
+        break;
+    }
+    case VT_BUBBLE: {
+        float ph = v->ph1;
+        for (int i = 0; i < n; i++) { sb[i] = sin01(ph) * 0.8f; ph = wrap01(ph + dtb[i]); }
+        v->ph1 = ph;
+        break;
+    }
+    default: {
+        /* filter coefficients once a block: zero-delay-feedback SVF, g = tan(pi fc / sr) */
         float fc = orr_clampf(v->cut + v->fenv * v->fenv_amt, 30.0f, 0.42f * ORR_SR);
         float w = fc * inv_sr * 0.5f;
         float g = sin01(w) / sin01(w + 0.25f);
         float k = 2.0f * (1.0f - 0.92f * v->res);
-        fa1 = 1.0f / (1.0f + g * (g + k));
-        fa2 = g * fa1; fa3 = g * fa2;
-    }
-    for (int i = 0; i < n; i++) {
-        v->freq += (v->freq_target - v->freq) * v->glide;
-        v->gain += (v->gain_target - v->gain) * v->gain_k;
-        float s;
-        float dt = v->freq * inv_sr;
-        switch (v->type) {
-        case VT_BELL: {
-            s = sin01(v->ph1) * 0.8f + sin01(wrap01(v->ph1 * 2.0f)) * 0.12f;
-            v->ph1 = wrap01(v->ph1 + dt);
-            break;
-        }
-        case VT_FMBELL: {
-            float idx = 2.2f * v->fenv;
-            v->fenv *= v->fenv_dec;
-            float m = sin01(v->phm) * idx;
-            float p = v->ph1 + m * 0.159f;
-            s = sin01(wrap01(p + 4.0f)) * 0.7f;
-            v->ph1 = wrap01(v->ph1 + dt);
-            v->phm = wrap01(v->phm + dt * 3.5f);
-            break;
-        }
-        case VT_BASS: {
-            float a = sin01(v->ph1) + 0.22f * sin01(wrap01(v->ph1 * 2.0f));
-            s = a / (1.0f + 0.35f * fabsf(a));
-            v->ph1 = wrap01(v->ph1 + dt);
-            break;
-        }
-        case VT_BUBBLE: {
-            s = sin01(v->ph1) * 0.8f;
-            v->ph1 = wrap01(v->ph1 + dt);
-            break;
-        }
-        default: {
-            float s1, s2;
-            if (v->sample) {
-                float pos = v->sample_pos;
+        float a1 = 1.0f / (1.0f + g * (g + k));
+        float a2 = g * a1, a3 = g * a2;
+        float lp = v->lp, bp = v->bp;
+        if (v->sample) {
+            float pos = v->sample_pos, slen = (float)v->sample_len;
+            float step = v->freq / v->sample_base_hz * ((float)ORR_MIC_SR / ORR_SR);
+            for (int i = 0; i < n; i++) {
                 int ip = (int)pos;
                 float f = pos - (float)ip;
                 int j = ip + 1 >= v->sample_len ? 0 : ip + 1;
-                s1 = (v->sample[ip] + (v->sample[j] - v->sample[ip]) * f) * (1.0f / 32768.0f);
-                v->sample_pos += v->freq / v->sample_base_hz * ((float)ORR_MIC_SR / ORR_SR);
-                while (v->sample_pos >= (float)v->sample_len) v->sample_pos -= (float)v->sample_len;
-                s2 = s1;
-            } else {
-                /* square = the saw half a cycle on, minus the saw: the same
-                 * band-limited wave with three BLEPs per oscillator, not four */
-                float ma = 2.0f * v->mix - 1.0f, mb = 1.0f - v->mix;
-                float h1 = wrap01(v->ph1 + 0.5f);
-                float saw1 = 2.0f * v->ph1 - 1.0f - blep(v->ph1, dt);
+                sb[i] = (v->sample[ip] + (v->sample[j] - v->sample[ip]) * f) * (1.0f / 32768.0f);
+                pos += step;
+                while (pos >= slen) pos -= slen;
+            }
+            v->sample_pos = pos;
+        } else {
+            /* square = the saw half a cycle on, minus the saw: three BLEPs per oscillator */
+            float ma = 2.0f * v->mix - 1.0f, mb = 1.0f - v->mix, det = v->detune;
+            float p1 = v->ph1, p2 = v->ph2;
+            for (int i = 0; i < n; i++) {
+                float dt = dtb[i], dt2 = dt * det;
+                float h1 = wrap01(p1 + 0.5f), h2 = wrap01(p2 + 0.5f);
+                float saw1 = 2.0f * p1 - 1.0f - blep(p1, dt);
                 float sawh1 = 2.0f * h1 - 1.0f - blep(h1, dt);
-                float dt2 = dt * v->detune;
-                float h2 = wrap01(v->ph2 + 0.5f);
-                float saw2 = 2.0f * v->ph2 - 1.0f - blep(v->ph2, dt2);
+                float saw2 = 2.0f * p2 - 1.0f - blep(p2, dt2);
                 float sawh2 = 2.0f * h2 - 1.0f - blep(h2, dt2);
-                s1 = saw1 * ma + sawh1 * mb;
-                s2 = saw2 * ma + sawh2 * mb;
-                v->ph1 = wrap01(v->ph1 + dt);
-                v->ph2 = wrap01(v->ph2 + dt2);
+                sb[i] = ((saw1 + saw2) * ma + (sawh1 + sawh2) * mb) * 0.5f;
+                p1 = wrap01(p1 + dt);
+                p2 = wrap01(p2 + dt2);
             }
-            float x = (s1 + s2) * 0.5f;
-            if (v->sub > 0.0f) {                     /* sub-oscillator, an octave down */
-                x += sin01(v->phm) * v->sub * 0.6f;
-                v->phm = wrap01(v->phm + dt * 0.5f);
+            v->ph1 = p1; v->ph2 = p2;
+        }
+        if (v->sub > 0.0f) {                     /* sub-oscillator, an octave down */
+            float phm = v->phm, sa = v->sub * 0.6f;
+            for (int i = 0; i < n; i++) { sb[i] += sin01(phm) * sa; phm = wrap01(phm + dtb[i] * 0.5f); }
+            v->phm = phm;
+        }
+        /* state-variable low-pass */
+        for (int i = 0; i < n; i++) {
+            float v3 = sb[i] - bp;
+            float v1 = a1 * lp + a2 * v3;
+            float v2 = bp + a2 * lp + a3 * v3;
+            lp = 2.0f * v1 - lp;
+            bp = 2.0f * v2 - bp;
+            sb[i] = v2;
+        }
+        v->lp = lp; v->bp = bp;
+        /* filter envelope and cutoff glide, per sample as before */
+        if (v->fenv_amt > 0) { float fd = v->fenv_dec, fe = v->fenv; for (int i = 0; i < n; i++) fe *= fd; v->fenv = fe; }
+        { float c = v->cut, ct = v->cut_target; for (int i = 0; i < n; i++) c += (ct - c) * 0.004f; v->cut = c; }
+        break;
+    }
+    }
+
+    /* 3. envelope, gain, mix */
+    {
+        float gain = v->gain, gt = v->gain_target, gk = v->gain_k;
+        float env = v->env, ea = v->env_att, er = v->env_rel;
+        int rel = v->releasing;
+        for (int i = 0; i < n; i++) {
+            gain += (gt - gain) * gk;
+            float s = sb[i];
+            if (one_shot) {
+                if (!rel) {
+                    env += (1.0f - env) * ea;
+                    if (env > 0.995f) rel = 2;     /* attack done: decay */
+                } else {
+                    env *= er;
+                }
+                s *= env;
             }
-            /* state-variable low-pass (coefficients from the block start) */
-            if (v->fenv_amt > 0) v->fenv *= v->fenv_dec;
-            v->cut += (v->cut_target - v->cut) * 0.004f;
-            float a1 = fa1, a2 = fa2, a3 = fa3;
-            float v3 = x - v->bp;
-            float v1 = a1 * v->lp + a2 * v3;
-            float v2 = v->bp + a2 * v->lp + a3 * v3;
-            v->lp = 2.0f * v1 - v->lp;
-            v->bp = 2.0f * v2 - v->bp;
-            s = v2;
-            break;
+            s *= gain;
+            L[i] += s * pl; R[i] += s * pr;
+            SL[i] += s * sl; SR[i] += s * sr;
         }
-        }
-        if (one_shot) {
-            if (!v->releasing) {
-                v->env += (1.0f - v->env) * v->env_att;
-                if (v->env > 0.995f) v->releasing = 2;     /* attack done: decay */
-            } else {
-                v->env *= v->env_rel;
-            }
-            s *= v->env;
-        }
-        s *= v->gain;
-        L[i] += s * pl; R[i] += s * pr;
-        SL[i] += s * sl; SR[i] += s * sr;
+        v->gain = gain; v->env = env; v->releasing = rel;
     }
     v->age++;
     /* free a voice once it has faded out */
@@ -309,7 +346,7 @@ static void voice_run(voice_t *v, float *L, float *R, float *SL, float *SR, int 
     }
 }
 
-static float sendL[ORR_BLOCK * 64], sendR[ORR_BLOCK * 64];
+static float sendL[ORR_BLOCK], sendR[ORR_BLOCK];
 
 void dsp_render(dsp_t *d, float *L, float *R, int n)
 {
@@ -411,8 +448,8 @@ void dsp_master(dsp_t *d, const float *L, const float *R,
         else lim_g += (1.0f - lim_g) * 0.00006f;
         for (int c = 0; c < 2; c++) {
             float x = o[c] * lim_g;
-            x = x / (1.0f + fabsf(x) * 0.25f) * 1.25f;   /* soft knee, ~unity small */
-            x = orr_clampf(x, -1.0f, 1.0f);
+            x = orr_clampf(x, -1.5f, 1.5f);
+            x = x - 0.148148f * x * x * x;               /* soft knee, no divide: unity small, 1.0 at 1.5 */
             int16_t s = (int16_t)(x * 28500.0f);   /* -1 dB: room for the 2x upsampler's overshoot */
             if (c == 0) outL[i] = s; else if (outR) outR[i] = s;
         }

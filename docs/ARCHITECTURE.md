@@ -87,6 +87,16 @@ Build 2 played with glitches, distortion and dropouts on a real Playdate: the au
 * **The reverb runs a block at a time**, one comb or allpass across all 32 samples, so its state stays in registers; the master stage hoists its settings out of the loop.
 * **Result** (qemu, M instructions a second; % of core at CPI 1.0 / 1.5 / 2.5): idle 12.7 (8 / 11 / 19), two rings 23.1 (14 / 21 / 34), full load 40.2 (24 / 36 / 60). Build 2 was 24.1, 44.8 and 78.7.
 
+## Build 4: still dropping out on hardware
+
+Build 3 was better on the device but still dropped out badly, at instruction counts (12–40 M/s) that should fit. So the remaining cost is the kind qemu cannot see: cache misses, branches and divides on a Cortex-M7 running from SDRAM. Build 4 goes after those:
+
+* **128-sample blocks, not 32.** Every block runs all the voice, reverb, master and upsampler code once; on a core with a few KB of instruction cache, four times fewer passes means four times fewer refills from SDRAM. ETCH CRANK uses 128.
+* **Voices decide their type once a block.** `voice_run` was one loop with a `switch` on the voice type every sample. It's now three passes: pitch, then the oscillator and filter in a loop of their own per type, then envelope, gain and mix. Same arithmetic, no per-sample branching on type.
+* **No divides per sample.** The master's soft knee and ROOT's bass saturator were `x / (1 + |x| k)`, a 14-cycle VDIV per sample per channel or voice; both are polynomials now.
+* **Only changed rows go to the display** (ETCH CRANK's rule), with a full refresh once a second, instead of all 240 rows 30 times a second.
+* qemu: idle 12.2, two rings 21.2, full 34.9 M/s. The instruction counts barely move; the gains are in cycles per instruction, which only the device can show.
+
 ## CPU estimate without hardware (tools/arm_cost.py)
 
 The engine built with the SDK's device flags, run under qemu-arm with instruction tracing (ETCH CRANK's method), steady state per second of audio. Instructions are exact; cycles per instruction on the Playdate (code and data in SDRAM behind small caches) are not, so the share of the 168 MHz core is given at CPI 1.0 / 1.5 / 2.5.
