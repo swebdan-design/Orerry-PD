@@ -1209,11 +1209,14 @@ static void drums_draw(void)
 }
 
 /* ---- SETTINGS / ABOUT ------------------------------------------------------------------ */
-#define NSET 6
-#define SET_ABOUT 5
+#define NSET 8
+#define SET_ABOUT 7
+#define SET_START 0
+#define SET_STOP 1
 static void set_change(int row, int d)
 {
     settings_t *s = &U.set;
+    row -= 2;
     switch (row) {
     case 0: s->bpm = (uint8_t)orr_clampf((float)(s->bpm + d), 60, 90); break;
     case 1: s->momlen_10 = (uint8_t)orr_clampf((float)(s->momlen_10 + d), 12, 24); break;
@@ -1234,33 +1237,42 @@ static void settings_input(const ui_input_t *in)
     if (in->pushed & BTN_DOWN) U.set_sel = (U.set_sel + 1) % NSET;
     if (in->pushed & BTN_LEFT) set_change(U.set_sel, -1);
     if (in->pushed & BTN_RIGHT) set_change(U.set_sel, 1);
-    if (in->pushed & BTN_A) { if (U.set_sel == SET_ABOUT) go(S_ABOUT); else set_change(U.set_sel, 1); }
+    if (in->pushed & BTN_A) {
+        if (U.set_sel == SET_ABOUT) go(S_ABOUT);
+        else if (U.set_sel == SET_START) { post(CMD_TRANSPORT, 1, 0, 0, 0, 0); go(S_PLAY); }
+        else if (U.set_sel == SET_STOP) post(CMD_TRANSPORT, 0, 0, 0, 0, 0);
+        else set_change(U.set_sel, 1);
+    }
     U.crank_menu += in->crank;
-    while (U.crank_menu >= 30.0f) { U.crank_menu -= 30.0f; if (U.set_sel < 2) set_change(U.set_sel, 1); }
-    while (U.crank_menu <= -30.0f) { U.crank_menu += 30.0f; if (U.set_sel < 2) set_change(U.set_sel, -1); }
+    int cr = U.set_sel == 2 || U.set_sel == 3;       /* TEMPO and MOMENTUM take the crank */
+    while (U.crank_menu >= 30.0f) { U.crank_menu -= 30.0f; if (cr) set_change(U.set_sel, 1); }
+    while (U.crank_menu <= -30.0f) { U.crank_menu += 30.0f; if (cr) set_change(U.set_sel, -1); }
 }
 
 static void settings_draw(void)
 {
-    static const char *names[NSET] = { "TEMPO", "MOMENTUM", "TILT", "MIC", "SPEAKER", "ABOUT" };
+    static const char *names[NSET] = { "START", "STOP", "TEMPO", "MOMENTUM", "TILT", "MIC", "SPEAKER", "ABOUT" };
+    const view_t *vw = music_view(U.M);
     static const char *spk[3] = { "AUTO", "ON", "OFF" };
     title_bar("SETTINGS", NULL, "B BACK");
     for (int i = 0; i < NSET; i++) {
-        int y = 24 + i * 26;
-        char v[24] = "";
+        int y = 22 + i * 22;
+        char v[32] = "";
         switch (i) {
-        case 0: snprintf(v, sizeof v, "%d BPM", U.set.bpm); break;
-        case 1: snprintf(v, sizeof v, "%d S", U.set.momlen_10 * 10); break;
-        case 2: snprintf(v, sizeof v, "%s", U.set.tilt ? "ON" : "OFF"); break;
-        case 3: snprintf(v, sizeof v, "%s", U.set.mic ? "ON" : "OFF"); break;
-        case 4: snprintf(v, sizeof v, "%s", spk[U.set.speaker % 3]); break;
-        case 5: snprintf(v, sizeof v, "A"); break;
+        case 0: snprintf(v, sizeof v, "%s", vw->scene >= 0 ? "A: SCENE FROM THE TOP" : "A: FROM THE TOP"); break;
+        case 1: snprintf(v, sizeof v, "%s", vw->stopped ? "STOPPED" : "A"); break;
+        case 2: snprintf(v, sizeof v, "%d BPM", U.set.bpm); break;
+        case 3: snprintf(v, sizeof v, "%d S", U.set.momlen_10 * 10); break;
+        case 4: snprintf(v, sizeof v, "%s", U.set.tilt ? "ON" : "OFF"); break;
+        case 5: snprintf(v, sizeof v, "%s", U.set.mic ? "ON" : "OFF"); break;
+        case 6: snprintf(v, sizeof v, "%s", spk[U.set.speaker % 3]); break;
+        case 7: snprintf(v, sizeof v, "A"); break;
         }
         int sel = i == U.set_sel;
-        if (sel) gfx_fill(10, y, 380, 22, C_LIGHT);
+        if (sel) gfx_fill(10, y, 380, 20, C_LIGHT);
         int c = sel ? C_DARK : C_LIGHT;
-        gfx_text(22, y + 7, F_MAIN, 1, c, names[i]);
-        gfx_text_r(378, y + 7, F_MAIN, 1, c, v);
+        gfx_text(22, y + 6, F_MAIN, 1, c, names[i]);
+        gfx_text_r(378, y + 6, F_MAIN, 1, c, v);
     }
     /* how hard the sound engine is working (the device's millisecond clock) */
     char a[48];

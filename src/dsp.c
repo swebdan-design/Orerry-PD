@@ -72,6 +72,8 @@ void dsp_init(dsp_t *d)
     d->master = 2.4f;
     d->lvl_live = d->lvl_rings = 1.0f;
     for (int g = 0; g < ORR_GENS; g++) d->lvl_gen[g] = 1.0f;
+    d->trim_rings = 1.0f; d->warm = 0.0f; d->trim_master = 1.0f;
+    for (int g = 0; g < ORR_GENS; g++) d->trim_gen[g] = 1.0f;
     d->rev_mix = 1.0f; d->dly_send = 0.6f; d->wobble = 0.0015f; d->tone = 1.0f; d->drive = 0.0f;
 }
 
@@ -184,6 +186,14 @@ voice_t *dsp_note(dsp_t *d, int type, float hz, float vel, float pan, int gen_id
         v->env_att = 1.0f - tc(0.5f); v->env_rel = tc(4.5f / 4.6f);
         v->cut = 250.0f; v->cut_target = 1400.0f; v->res = 0.15f; v->mix = 1.0f;
         v->detune = 1.006f; v->send = 0.85f; break;
+    default: break;
+    }
+    if (d->warm > 0.0f) switch (type) {           /* the album: slow and warm */
+    case VT_BELL:   v->env_att = 1.0f - tc(0.18f); v->env_rel = tc(3.2f / 4.6f); v->send = 0.9f; break;
+    case VT_PLUCK:  v->env_att = 1.0f - tc(0.012f); v->fenv_amt *= 0.4f; v->env_rel = tc(1.4f / 4.6f); v->send = 0.75f; break;
+    case VT_ACID:   v->fenv_amt *= 0.55f; v->res = 0.45f; break;
+    case VT_FMBELL: v->env_att = 1.0f - tc(0.03f); v->send = 0.9f; break;
+    case VT_ECHO:   v->env_att = 1.0f - tc(0.15f); v->cut = v->cut_target = 700.0f; break;
     default: break;
     }
     return v;
@@ -380,8 +390,8 @@ void dsp_render(dsp_t *d, float *L, float *R, int n)
         voice_t *v = &d->v[i];
         if (v->type == VT_FREE) continue;
         /* the mixer: generators by id; drones are rings (100..103) or live (104) */
-        v->level = v->gen_id < ORR_GENS ? d->lvl_gen[v->gen_id] :
-                   v->gen_id == 104 ? d->lvl_live : d->lvl_rings;
+        v->level = v->gen_id < ORR_GENS ? d->lvl_gen[v->gen_id] * d->trim_gen[v->gen_id] :
+                   v->gen_id == 104 ? d->lvl_live : d->lvl_rings * d->trim_rings;
         voice_run(v, L, R, sendL, sendR, n);
     }
 }
@@ -471,7 +481,8 @@ void dsp_master(dsp_t *d, const float *L, const float *R,
     /* 3. the master stage */
     static float spk_k;
     if (spk_k == 0.0f) spk_k = 1.0f - expf(-ORR_TAU * 120.0f / ORR_SR);
-    float spk = 0.7f * d->speaker, mas = d->master, tone = d->tone, drive = d->drive, rmix = d->rev_mix;
+    float spk = 0.7f * d->speaker, mas = d->master * d->trim_master, tone = d->tone, drive = d->drive, rmix = d->rev_mix;
+    if (d->warm > 0.0f) { tone *= 0.55f; rmix *= 1.35f; }   /* the album: a warm top (~2.8 kHz), more room */
     float dk = 1.0f + 3.0f * drive, dg = 1.0f + 0.5f * drive;
     float dcx0 = dc_x[0], dcx1 = dc_x[1], dcy0 = dc_y[0], dcy1 = dc_y[1];
     float sp0 = spk_lp[0], sp1 = spk_lp[1], tl0 = tone_lp[0], tl1 = tone_lp[1], lg = lim_g;

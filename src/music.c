@@ -106,7 +106,7 @@ struct music {
     /* SYNTH */
     float detune_ratio, sub_lvl, res, bright, attack_s, vib, fb_base;
     float release_s, expr, fenv_amt, lfo_hz, lfo_oct, lfo_ph;
-    float drum_lvl, drum_swing, drum_rate;
+    float drum_lvl, drum_swing, drum_rate, drum_trim;
     int   drums_on, drum_step;
     uint8_t drums[DR_COUNT][DR_STEPS], drum_flash[DR_COUNT];
     int   ftype;
@@ -124,6 +124,7 @@ struct music {
     int   idle;
     float end_fade;
     int   ended;
+    int   stopped;
     /* exchange */
     piece_t stage;
     volatile int stage_ready;
@@ -834,6 +835,20 @@ static void rings_frame(music_t *m)
 }
 
 /* ---- album scenes ---------------------------------------------------------------------- */
+/* the album's mix, under the player's own mixer: the rings forward, MOTE's
+ * bells and the drums well back, everything slower and warmer */
+static void album_mix(music_t *m, int on)
+{
+    /* each scene's level, so the album plays at one volume (dB, measured) */
+    static const float lev_db[ORR_SCENES] = { 1.4f, 3.2f, -1.5f, 4.5f, -1.3f, 4.0f, 1.3f, -1.6f, -2.2f };
+    m->dsp.trim_master = on && m->scene >= 0 ? powf(10.0f, lev_db[m->scene] / 20.0f) : 1.0f;
+    static const float tg[ORR_GENS] = { 0.30f, 0.50f, 0.60f, 1.60f, 0.55f, 1.0f, 1.0f, 1.0f, 1.0f };
+    m->dsp.trim_rings = on ? 3.2f : 1.0f;
+    for (int g = 0; g < ORR_GENS; g++) m->dsp.trim_gen[g] = on ? tg[g] : 1.0f;
+    m->dsp.warm = on ? 1.0f : 0.0f;
+    m->drum_trim = on ? 0.17f : 1.0f;
+}
+
 static void scene_load(music_t *m, int idx)
 {
     if (idx < 0 || idx >= ORR_SCENES) return;
@@ -851,7 +866,8 @@ static void scene_load(music_t *m, int idx)
         m->ring[i].authored = 1;
     }
     if (s->twin_cents && s->nrings > 1) m->ring[1].tune = s->twin_cents;
-    m->scene = idx;
+    m->scene = (int8_t)idx;
+    album_mix(m, 1);
     m->scene_t = 0;
     memset(&m->chord, 0, sizeof m->chord);
     piece_new(m);
@@ -938,7 +954,7 @@ static void stage_in(music_t *m)
         m->ring[i].has_sample = pr->has_sample;
         if (pr->has_sample) memcpy(m->ring[i].sample, pr->sample, sizeof pr->sample);
     }
-    m->scene = -1;
+    m->scene = -1; album_mix(m, 0);
     memset(&m->chord, 0, sizeof m->chord);
     piece_new(m);
     m->end_fade = 1.0f; m->ended = 0; m->idle = 0;
@@ -1056,7 +1072,19 @@ static void do_cmd(music_t *m, const cmd_t *c)
         break;
     case CMD_GEN_ON: if (c->a >= 0 && c->a < ORR_GENS) m->gen_on[c->a] = (uint8_t)(c->b != 0); break;
     case CMD_GEN_DENS: if (c->a >= 0 && c->a < ORR_GENS) m->gen_dens[c->a] = (uint8_t)orr_clampf((float)c->b, 0, 10); break;
-    case CMD_SCENE: scene_load(m, c->a); break;
+    case CMD_SCENE: m->stopped = 0; scene_load(m, c->a); break;
+    case CMD_TRANSPORT:
+        if (!c->a) {                                 /* stop: every voice rings out */
+            m->stopped = 1;
+            for (int i = 0; i < ORR_VOICES; i++) dsp_release(&m->dsp.v[i], 1.5f);
+            m->drums_on = 0;
+        } else {                                     /* start from the top, mix kept */
+            m->stopped = 0;
+            if (m->scene >= 0) scene_load(m, m->scene);
+            else for (int i = 0; i < ORR_RINGS; i++) m->ring[i].pos = 0;
+            m->end_fade = 1.0f; m->ended = 0; m->idle = 0;
+        }
+        break;
     case CMD_ALBUM: m->album = c->a != 0; break;
     case CMD_TOUCH: m->idle = 0; if (m->ended || m->end_fade < 1.0f) { m->ended = 0; m->end_fade = 1.0f; } break;
     case CMD_SAMPLE:
@@ -1070,7 +1098,7 @@ static void do_cmd(music_t *m, const cmd_t *c)
     case CMD_STAGE_IN: stage_in(m); break;
     case CMD_CLEAR:
         for (int i = 0; i < ORR_RINGS; i++) ring_clear(m, i);
-        m->scene = -1; break;
+        m->scene = -1; album_mix(m, 0); break;
     case CMD_PARAM: param_set(m, c->a, c->b); break;
     default: break;
     }
@@ -1131,7 +1159,7 @@ static void control_frame(music_t *m)
     memcpy(v->gen_dens, m->gen_dens, ORR_GENS);
     v->avg_mom = avg_momentum(m);
     v->end_fade = m->end_fade;
-    v->ended = (uint8_t)m->ended;
+    v->ended = (uint8_t)m->ended; v->stopped = (uint8_t)m->stopped;
     v->scene = (int8_t)m->scene;
     v->scene_secs = m->scene_t;
     v->album = (uint8_t)m->album;
@@ -1198,6 +1226,7 @@ void music_init(music_t *m, uint32_t seed)
     m->note_deg = 0;
     m->live_layer = 0;
     m->scene = -1;
+    m->drum_trim = 1.0f;
     m->end_fade = 1.0f;
     m->frame_left = ORR_ENG_FRAME;
     m->s16_left = 0;
@@ -1220,7 +1249,7 @@ static void engine_render(music_t *m, int16_t *L, int16_t *R, int n)
         if (len > m->frame_left) len = m->frame_left;
         int s16 = (int)ceilf(m->s16_left);
         if (s16 <= 0) {
-            sixteenth(m);
+            if (!m->stopped) sixteenth(m);
             m->s16_left += (float)ORR_SR * 60.0f / ((float)m->bpm * 4.0f);
             s16 = (int)ceilf(m->s16_left);
         }
@@ -1229,12 +1258,12 @@ static void engine_render(music_t *m, int16_t *L, int16_t *R, int n)
         memset(bufL, 0, sizeof(float) * (size_t)len);
         memset(bufR, 0, sizeof(float) * (size_t)len);
         dsp_render(&m->dsp, bufL, bufR, len);
-        drums_render(bufL, bufR, dsp_send(0), dsp_send(1), len, m->drum_lvl);
+        drums_render(bufL, bufR, dsp_send(0), dsp_send(1), len, m->drum_lvl * m->drum_trim);
         dsp_master(&m->dsp, bufL, bufR, L + done, R + done, len);
         done += len;
         m->frame_left -= len;
         m->s16_left -= (float)len;
-        if (m->frame_left <= 0) { m->frame_left += ORR_ENG_FRAME; control_frame(m); }
+        if (m->frame_left <= 0) { m->frame_left += ORR_ENG_FRAME; if (!m->stopped) control_frame(m); }
     }
 }
 

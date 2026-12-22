@@ -101,6 +101,7 @@ enum {
     CMD_SCENE,      /* a = scene index, b = 1 to start in album mode     */
     CMD_ALBUM,      /* a = 1 crank docked                                */
     CMD_TOUCH,      /* any input: holds off the ending                   */
+    CMD_TRANSPORT,  /* a = 0 stop, 1 start from the top                  */
     CMD_SAMPLE,     /* a = ring: take mic_buf as its waveform            */
     CMD_STAGE_OUT,  /* copy the piece into stage, then set stage_ready   */
     CMD_STAGE_IN,   /* replace the piece with stage                      */
@@ -131,6 +132,7 @@ typedef struct {
     uint8_t gen_on[ORR_GENS], gen_dens[ORR_GENS];
     float   avg_mom, end_fade;
     uint8_t ended;
+    uint8_t stopped;        /* STOP in SETTINGS: time stands still, tails ring out */
     int8_t  scene;          /* -1 none                                  */
     float   scene_secs;
     uint8_t album;

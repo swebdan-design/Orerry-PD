@@ -137,6 +137,11 @@ An 808-style step sequencer as the tenth TANK row, built for the CPU budget: the
 
 Synth Centric: two rings, full stop. The album scenes now load at most two rings too (BINARY keeps its phasing pair, APHELION its first two rings), and the play screen shows the two rings either side of the live note. The engine's arrays and the save format still hold four, so older saves load (their first two rings).
 
+## Build 13: the album's mix; START and STOP
+
+* **The album mix** sits under the player's mixer (`album_mix`, on while a scene is loaded): the rings +10 dB, MOTE's bells −10 dB, ORBIT −6, DRIFT −4, CHIME −5, ECHO +4, the drums −15. `dsp.warm` makes notes started in a scene slower and warmer: bells swell in over 180 ms and ring 3.2 s, plucks and the acid line open far less, ECHO is darker, and the master gets a warm top (about 2.8 kHz) and more reverb. Each scene then has a level trim, measured, so all nine play at −22 dB average (within 0.2 dB). The musical content is unchanged.
+* **START / STOP** in SETTINGS (`CMD_TRANSPORT`). STOP freezes the clock (no sixteenths, no control frames) and releases every voice over 1.5 s; the effects keep running so tails ring out. START reloads the scene, keeping the mixer and sound settings, or rewinds the player's rings.
+
 ## CPU estimate without hardware (tools/arm_cost.py)
 
 The engine built with the SDK's device flags, run under qemu-arm with instruction tracing (ETCH CRANK's method), steady state per second of audio. Instructions are exact; cycles per instruction on the Playdate (code and data in SDRAM behind small caches) are not, so the share of the 168 MHz core is given at CPI 1.0 / 1.5 / 2.5.

@@ -61,6 +61,10 @@ typedef struct {
     float   master;           /* master gain                                  */
     /* the mixer: levels per part (0..1.5), read once per block per voice  */
     float   lvl_live, lvl_rings, lvl_gen[ORR_GENS];
+    /* the album's own mix, under the player's mixer: 1 and 0 outside it */
+    float   trim_rings, trim_gen[ORR_GENS];
+    float   trim_master;        /* the album: each scene levelled to the others */
+    float   warm;               /* 0..1: softer attacks, darker plucks, a warm top */
     /* FX */
     float   rev_mix;          /* reverb return 0..2 (1 = as designed)         */
     float   dly_send;         /* delay input 0..1.2                           */

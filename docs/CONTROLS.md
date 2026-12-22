@@ -163,3 +163,7 @@ Up/Down picks a row; Left/Right, A or the crank change it.
 ## Tuned on the host, to confirm on hardware
 
 The dead zone (2° a frame), the rock window (4 frames) and the crank speed range (2–40° a frame) were chosen on the host simulator. They are constants at the top of `live_frame()` in `src/music.c`; record the values chosen on a real Playdate here.
+
+## Settings
+
+**START** plays from the top: an album scene restarts with your current mix and sound settings; your own piece restarts its rings from their first beat. **STOP** stops time: rings, generators and drums halt and every sound rings out.
