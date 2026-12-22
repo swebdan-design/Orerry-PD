@@ -1,0 +1,8 @@
+name=ORRERY
+author=Synth Centric
+description=Music you keep alive by turning it.
+bundleID=com.synthcentric.orrery
+version=1.0
+buildNumber=14
+imagePath=launcher
+contentWarning=
