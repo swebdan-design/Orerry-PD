@@ -96,9 +96,23 @@ static void p_mic(int on)
 static int p_mic_done(void) { return mic_pos >= ORR_SAMPLE_LEN; }
 
 /* ---- files: written to a .tmp and renamed, as ETCH CRANK does ------------------ */
+/* before a file operation: fill the FIFO nearly full (about 180 ms), so the
+ * write can hold up the CPU without the audio running dry */
+static int audio_started;
+static void fifo_brace(void)
+{
+#if TARGET_PLAYDATE
+    if (!audio_started) return;              /* boot: settings are read before the engine is set up */
+    fifo_busy = 1;
+    fifo_fill(FIFO_N - 512);
+    fifo_busy = 0;
+#endif
+}
+
 static int p_write(const char *name, const void *buf, int len)
 {
     char tmp[64];
+    fifo_brace();
     int ok;
     SDFile *f;
     if (strlen(name) > 50) return 0;
@@ -116,6 +130,7 @@ static int p_write(const char *name, const void *buf, int len)
 
 static int p_read(const char *name, void *buf, int cap)
 {
+    fifo_brace();
     SDFile *f = pd->file->open(name, kFileReadData);
     int n = 0, r;
     if (!f) return -1;
@@ -227,6 +242,7 @@ static void boot(void)
     }
 
     pd->sound->addSource(audio_cb, NULL, 1);
+    audio_started = 1;
     pd->system->setUpdateCallback(update, NULL);
 }
 

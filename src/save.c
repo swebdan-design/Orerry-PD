@@ -100,9 +100,9 @@ int save_read(piece_t *p, uint32_t *date, const uint8_t *buf, int len)
     if (ver >= 4) {
         p->drums_on = (uint8_t)(r8(&r) != 0);
         int nd = r8(&r), ns = r8(&r);
-        for (int d = 0; d < nd; d++) for (int i = 0; i < ns; i++) {
+        for (int dr = 0; dr < nd; dr++) for (int i = 0; i < ns; i++) {
             int t = r8(&r);
-            if (d < DR_COUNT && i < DR_STEPS) p->drums[d][i] = (uint8_t)(t <= 2 ? t : 0);
+            if (dr < DR_COUNT && i < DR_STEPS) p->drums[dr][i] = (uint8_t)(t <= 2 ? t : 0);
         }
     }
     for (int i = 0; i < ORR_RINGS; i++) {

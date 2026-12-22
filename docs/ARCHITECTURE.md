@@ -125,6 +125,14 @@ An 808-style step sequencer as the tenth TANK row, built for the CPU budget: the
 * **Two recordable rings** (`ORR_REC_RINGS`), at Synth Centric's request after the device meter: each ring is a full synth voice and the rings were the load that tipped the device over. A third recording replaces the quieter ring; older pieces load their first two rings. Album scenes keep their authored rings (up to four).
 * **Nothing is written when the system menu opens.** The piece and the settings were saved on kEventPause; those file writes held up the audio, which is why the music stopped when the menu came up. They are now written on lock and exit only. While the menu is open the update loop stops, so the audio callback renders for itself (build 7's fallback).
 
+## Build 11: review and optimisation
+
+* **Review.** The host tests, the screen tour and a 10-minute soak under AddressSanitizer and UBSan; `-Wshadow`, `-Wdouble-promotion` and clang-tidy's analyser and bugprone checks over every file. Found and fixed: the tape delay could read one sample past its buffer (a read position just under zero rounds up to the buffer length in float), on the device a read of whatever memory followed it, a possible click; and a shadowed variable in the drum loader that was correct only by accident.
+* **The master stage holds its state in locals** for the block (each global costs an address load on the device build), builds the reverb's mono send in the delay loop, computes the tape wobble once a block, and skips the speaker filter on headphones: `dsp_master` 7.7 → 6.3 M/s.
+* **File operations brace the FIFO:** before any read or write the device fills the audio FIFO to about 180 ms, so saving to a slot doesn't run the audio dry.
+* **SYZYGY**, the album's bonus track: an 808 groove (scenes can now carry a DRUMS pattern with in and out times).
+* qemu now: idle 10.3, two rings 19.4, full 28.6 M/s (from 24.1, 44.8 and 78.7 in build 2).
+
 ## CPU estimate without hardware (tools/arm_cost.py)
 
 The engine built with the SDK's device flags, run under qemu-arm with instruction tracing (ETCH CRANK's method), steady state per second of audio. Instructions are exact; cycles per instruction on the Playdate (code and data in SDRAM behind small caches) are not, so the share of the 168 MHz core is given at CPI 1.0 / 1.5 / 2.5.

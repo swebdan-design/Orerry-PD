@@ -562,18 +562,18 @@ static void album_input(const ui_input_t *in)
 
 static void album_draw(const ui_input_t *in)
 {
-    title_bar("ALBUM", "8 SCENES", in->docked ? "DOCKED" : "A LOAD");
+    title_bar("ALBUM", "8 SCENES + BONUS", in->docked ? "DOCKED" : "A LOAD");
     for (int s = 0; s < ORR_SCENES; s++) {
-        int y = 20 + s * 26;
+        int y = 19 + s * 23;
         const scene_t *sc = &orr_scenes[s];
         int sel = s == U.album_sel;
-        if (sel) gfx_fill(8, y, 222, 23, C_LIGHT);
+        if (sel) gfx_fill(8, y, 222, 21, C_LIGHT);
         int c = sel ? C_DARK : C_LIGHT;
         char n[4]; snprintf(n, sizeof n, "%d", s + 1);
-        gfx_text(16, y + 8, F_MAIN, 1, c, n);
-        gfx_text(32, y + 8, F_MAIN, 1, c, sc->name);
+        gfx_text(16, y + 7, F_MAIN, 1, c, n);
+        gfx_text(32, y + 7, F_MAIN, 1, c, sc->name);
         char k[24]; snprintf(k, sizeof k, "%s %s", harm_key_names[sc->key], harm_scale_short[sc->scale]);
-        gfx_text_r(224, y + 9, F_SMALL, 1, c, k);
+        gfx_text_r(224, y + 8, F_SMALL, 1, c, k);
     }
     gfx_vline(240, 22, 206, C_LIGHT);
     const scene_t *sc = &orr_scenes[U.album_sel];

@@ -839,7 +839,8 @@ static void scene_load(music_t *m, int idx)
     if (idx < 0 || idx >= ORR_SCENES) return;
     const scene_t *s = &orr_scenes[idx];
     for (int i = 0; i < ORR_RINGS; i++) ring_clear(m, i);
-    m->drums_on = 0;                                /* the album has no drums */
+    m->drums_on = 0;                                /* only SYZYGY has drums, from drums_in */
+    if (s->drums) memcpy(m->drums, s->drums, sizeof m->drums);
     m->key = s->key; m->scale = s->scale; m->bpm = s->bpm;
     m->dsp.dly_time_s = m->dly_beats * 60.0f / (float)m->bpm;
     static piece_t sp;                       /* not the stage: the update loop may own it */
@@ -863,6 +864,7 @@ static void scene_frame(music_t *m)
     const scene_t *s = &orr_scenes[m->scene];
     float prev = m->scene_t;
     m->scene_t += 1.0f / ORR_FPS;
+    if (s->drums) m->drums_on = m->scene_t >= (float)s->drums_in && m->scene_t < (float)s->drums_out;
     if (!s->nkeys) return;
     /* densities follow the arc, interpolated between keyframes */
     int k = 0;

@@ -1,6 +1,6 @@
 /*
  * ORRERY -- by Synth Centric
- * The album: eight authored scenes.  First drafts by the build; Synth Centric
+ * The album: eight authored scenes and a bonus track.  First drafts by the build; Synth Centric
  * re-authors them here.  The format is described in docs/SCENES.md.
  *
  * A scene is not a seed.  It sets a key, a tempo, two to four pre-recorded
@@ -111,26 +111,50 @@ static const scene_key_t ll_k[] = {
     { 540, { 0, 0, 0, 0, 0 }, 0 }
 };
 
+/* 9 SYZYGY (bonus): three bodies in a line.  An 808 groove under a low ring
+ * and a four-bar figure; the drums come in after the first minute, carry the
+ * middle and drop out for the spin-down */
+static const scene_note_t sy_r0[] = { N(0, 30, 0, -1, 160), N(32, 14, 0, -1, 150), N(48, 12, 4, -2, 140) };
+static const scene_note_t sy_r1[] = {
+    N(0, 6, 2, 0, 140), N(8, 6, 4, 0, 130), N(16, 10, 3, 0, 140), N(32, 6, 2, 0, 130),
+    N(40, 6, 5, 0, 120), N(48, 14, 4, 0, 130)
+};
+static const scene_key_t sy_k[] = {
+    { 0, { 2, -1, 2, 2, -1 }, 0 }, { 70, { 3, 3, 4, 2, 1 }, 3 },
+    { 190, { 3, 5, 6, 3, 2 }, 3 }, { 320, { 2, 3, 4, 2, 1 }, 1 },
+    { 420, { 0, 0, 0, 0, 0 }, 0 }
+};
+static const uint8_t sy_drums[DR_COUNT][DR_STEPS] = {
+    { 2,0,0,0, 0,0,1,0, 2,0,0,0, 0,0,0,1 },   /* KICK  */
+    { 0 },                                     /* SNARE */
+    { 0,0,0,0, 2,0,0,0, 0,0,0,0, 2,0,0,0 },   /* CLAP  */
+    { 1,0,2,0, 1,0,2,0, 1,0,2,0, 1,1,0,0 },   /* HAT   */
+    { 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,1,0 },   /* OPEN  */
+    { 0,0,0,0, 0,0,0,0, 0,0,0,1, 0,0,0,0 },   /* TOM   */
+};
+
 #define R(arr, bars, mo) { bars, mo, (uint8_t)(sizeof arr / sizeof arr[0]), arr }
 #define K(arr) (uint8_t)(sizeof arr / sizeof arr[0]), arr
 
 const scene_t orr_scenes[ORR_SCENES] = {
     { "ACCRETION", "One ring, MOTE only; the opening.", 2, SC_DRONE, 66,
-      1, { R(sw_r0, 4, 1.0f) }, K(sw_k), 0, -1, 0 },
+      1, { R(sw_r0, 4, 1.0f) }, K(sw_k), 0, -1, 0, NULL, 0, 0 },
     { "PERIHELION", "Warm rings with CHIME at the edges.", 9, SC_MINPENT, 72,
-      2, { R(ln_r0, 4, 1.0f), R(ln_r1, 4, 0.9f) }, K(ln_k), 0, -1, 0 },
+      2, { R(ln_r0, 4, 1.0f), R(ln_r1, 4, 0.9f) }, K(ln_k), 0, -1, 0, NULL, 0, 0 },
     { "TIDAL LOCK", "ORBIT locked to two rings.", 4, SC_DORIAN, 70,
-      2, { R(st_r0, 4, 1.0f), R(st_r1, 4, 0.9f) }, K(st_k), 0, -1, 0 },
+      2, { R(st_r0, 4, 1.0f), R(st_r1, 4, 0.9f) }, K(st_k), 0, -1, 0, NULL, 0, 0 },
     { "REGOLITH", "DRIFT's acid line under dark rings.", 0, SC_PHRYGIAN, 68,
-      2, { R(vg_r0, 8, 1.0f), R(vg_r1, 4, 0.8f) }, K(vg_k), 0, -1, 0 },
+      2, { R(vg_r0, 8, 1.0f), R(vg_r1, 4, 0.8f) }, K(vg_k), 0, -1, 0, NULL, 0, 0 },
     { "AXIAL TILT", "Bright, sparse, tilt-reactive.", 7, SC_MAJPENT, 80,
-      2, { R(mo_r0, 4, 0.9f), R(mo_r1, 4, 1.0f) }, K(mo_k), 1, -1, 0 },
+      2, { R(mo_r0, 4, 0.9f), R(mo_r1, 4, 1.0f) }, K(mo_k), 1, -1, 0, NULL, 0, 0 },
     { "BINARY", "Four rings and a detuned phasing pair.", 5, SC_MINOR, 64,
-      4, { R(ut_r0, 4, 1.0f), R(ut_r1, 4, 1.0f), R(ut_r2, 4, 0.9f), R(ut_r3, 4, 0.8f) }, K(ut_k), 0, -1, -14 },
+      4, { R(ut_r0, 4, 1.0f), R(ut_r1, 4, 1.0f), R(ut_r2, 4, 0.9f), R(ut_r3, 4, 0.8f) }, K(ut_k), 0, -1, -14, NULL, 0, 0 },
     { "CONJUNCTION", "ECHO answering pre-recorded phrases.", 10, SC_DORIAN, 72,
-      2, { R(cl_r0, 4, 1.0f), R(cl_r1, 8, 0.9f) }, K(cl_k), 0, 0, 0 },
+      2, { R(cl_r0, 4, 1.0f), R(cl_r1, 8, 0.9f) }, K(cl_k), 0, 0, 0, NULL, 0, 0 },
     { "APHELION", "Everything on, then a long spin-down.", 2, SC_MINOR, 72,
-      3, { R(ll_r0, 4, 1.0f), R(ll_r1, 4, 1.0f), R(ll_r2, 4, 0.9f) }, K(ll_k), 0, -1, 0 },
+      3, { R(ll_r0, 4, 1.0f), R(ll_r1, 4, 1.0f), R(ll_r2, 4, 0.9f) }, K(ll_k), 0, -1, 0, NULL, 0, 0 },
+    { "SYZYGY", "Bonus: an 808 groove under two rings.", 9, SC_MINOR, 84,
+      2, { R(sy_r0, 4, 1.0f), R(sy_r1, 4, 0.9f) }, K(sy_k), 0, -1, 0, sy_drums, 60, 330 },
 };
 
 /* render the authored notes into ring frames, the way a player's cranking

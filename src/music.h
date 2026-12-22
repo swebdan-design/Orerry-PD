@@ -167,9 +167,11 @@ typedef struct {
     uint8_t tilt;           /* scene reacts to tilt (AXIAL TILT)               */
     int8_t  echo_ring;      /* ECHO also answers this ring (CONJUNCTION), or -1 */
     int8_t  twin_cents;     /* ring 2 held this far off pitch (BINARY) */
+    const uint8_t (*drums)[DR_STEPS];   /* DRUMS pattern (SYZYGY), or NULL      */
+    uint16_t drums_in, drums_out;       /* seconds: the drums play between      */
 } scene_t;
 
-#define ORR_SCENES 8
+#define ORR_SCENES 9
 extern const scene_t orr_scenes[ORR_SCENES];
 
 /* ---- the engine ------------------------------------------------------------ */
