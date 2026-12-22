@@ -1,6 +1,6 @@
 # ORRERY — the album format
 
-The album is eight scenes and a bonus track in `src/scenes.c`. A scene is authored, not seeded: a key and scale, a tempo, two to four pre-recorded rings, a generator mix and an arc that builds and winds down over 6–10 minutes. The generators improvise freshly on every play, so a scene keeps its character but never sounds the same twice.
+The album is eight scenes and a bonus track in `src/scenes.c`. A scene is authored, not seeded: a key and scale, a tempo, one or two pre-recorded rings, a generator mix and an arc that builds and winds down over 6–10 minutes. The generators improvise freshly on every play, so a scene keeps its character but never sounds the same twice.
 
 The build wrote first drafts of all eight so the album is playable. Re-author them by editing `src/scenes.c`; `make test` checks every scene's ring lengths, that each ring sounds, and that each arc runs 6–10 minutes.
 
@@ -50,7 +50,7 @@ Densities are interpolated between keys. Pushes keep the authored rings alive; o
 | 3 | TIDAL LOCK  | E Dorian     | ORBIT locked to two rings                     |
 | 4 | REGOLITH    | C Phrygian   | DRIFT's acid line under dark rings            |
 | 5 | AXIAL TILT  | G Major pent | Bright, sparse, tilt-reactive                 |
-| 6 | BINARY      | F Minor      | Four rings, a detuned phasing pair            |
+| 6 | BINARY      | F Minor      | A detuned phasing pair of rings               |
 | 7 | CONJUNCTION | A# Dorian    | ECHO answering pre-recorded phrases           |
 | 8 | APHELION    | D Minor      | Everything on, then a long spin-down          |
 | 9 | SYZYGY (bonus) | A Minor, 84 BPM | An 808 groove under two rings: DRUMS come in at 1:00, carry the middle, and stop at 5:30 for the spin-down |

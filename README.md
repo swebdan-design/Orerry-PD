@@ -8,14 +8,14 @@ ORRERY is an ambient-acid instrument and a living album. You play glowing drone 
 
 ## Download (test build)
 
-[`release/ORRERY.pdx.zip`](release/ORRERY.pdx.zip), build 11, checksum in [`release/SHA256SUMS`](release/SHA256SUMS). Sideload it at play.date (Account › Sideload), or unzip it and open `ORRERY.pdx` in the Playdate Simulator.
+[`release/ORRERY.pdx.zip`](release/ORRERY.pdx.zip), build 12, checksum in [`release/SHA256SUMS`](release/SHA256SUMS). Sideload it at play.date (Account › Sideload), or unzip it and open `ORRERY.pdx` in the Playdate Simulator.
 
 **Status:** built with Playdate SDK 3.1.2 and played through in the Simulator; **not yet run on a Playdate.** The CPU figures so far are estimates (see `docs/ARCHITECTURE.md`). The zip holds the device build and the Linux Simulator build; on macOS or Windows, run `make` with the SDK to build the Simulator library for that system.
 
 ![PLAY](docs/images/04_play.png)
 
 * **The crank is the instrument.** Its direction and the buttons you hold pick one of eight notes, a full octave of the current scale, so nothing you play is ever out of key. Turning speed is expression: slow turns are soft and closed, fast turns open the filter. Stopping doesn't cut the note off; it spins down.
-* **Rings.** Hold Down to record a phrase. It becomes a ring that keeps playing what you cranked, and slowly loses momentum. Push it with the crank to keep it alive, brake it to bend it out of tune, or overdub new notes into it. Two rings at once (the album scenes can play four).
+* **Rings.** Hold Down to record a phrase. It becomes a ring that keeps playing what you cranked, and slowly loses momentum. Push it with the crank to keep it alive, brake it to bend it out of tune, or overdub new notes into it. Two rings at once.
 * **Five generators** listen to the chord the rings are holding and play only notes that fit it: MOTE (sparse bells), ORBIT (arpeggios at the rings' speed), DRIFT (a quiet acid line from ETCH's CORROSION), ECHO (answers your last phrase) and CHIME (euclidean bells).
 * **The album.** Eight authored scenes, and SYZYGY, a bonus track with an 808 groove, play by themselves with the crank docked. Each sounds different on every play. Unfold the crank to take over.
 * **Four save slots** keep exactly what you played. Loading restarts your rings; the generators improvise afresh.

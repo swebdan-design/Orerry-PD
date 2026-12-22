@@ -20,8 +20,9 @@ enum { S_BOOT, S_TITLE, S_INTRO, S_PLAY, S_TANK, S_ALBUM, S_SLOTS, S_SETTINGS, S
 #define RING_R   28
 #define LIVE_R   10
 
-static const int ring_x[ORR_RINGS] = { 135, 265, 135, 265 };
-static const int ring_y[ORR_RINGS] = { 76, 76, 174, 174 };
+/* the two rings sit either side of the live note */
+static int ring_px(int i) { return (i & 1) ? 308 : 92; }
+static int ring_py(int i) { (void)i; return 125; }
 #define LIVE_X 200
 #define LIVE_Y 125
 
@@ -199,7 +200,7 @@ static void part_spawn(const note_ev_t *e)
     int r = e->ring >= 0 && e->ring < ORR_RINGS ? e->ring : (int)(U.frame % ORR_RINGS);
     float a = (float)((U.frame * 37 + e->pc * 53) % 628) * 0.01f;
     p->type = e->gen; p->ring = (uint8_t)r; p->a = a;
-    float cx = (float)ring_x[r], cy = (float)ring_y[r];
+    float cx = (float)ring_px(r), cy = (float)ring_py(r);
     switch (e->gen) {
     case GEN_MOTE:
         p->r = RING_R + 8.0f;
@@ -249,7 +250,7 @@ static void part_draw(void)
         if (p->life <= 0) continue;
         int fade = p->life < p->max * 0.33f;
         if (fade && ((U.frame + (uint32_t)i) & 1)) continue;
-        float cx = (float)ring_x[p->ring], cy = (float)ring_y[p->ring];
+        float cx = (float)ring_px(p->ring), cy = (float)ring_py(p->ring);
         switch (p->type) {
         case GEN_MOTE: gfx_fill((int)p->x, (int)p->y, 2, 2, C_LIGHT); break;
         case GEN_ORBIT: {
@@ -299,7 +300,8 @@ static void title_bar(const char *l, const char *m, const char *r)
 
 static void draw_ring(int i, const view_ring_t *r, int focused)
 {
-    int cx = ring_x[i], cy = ring_y[i];
+    int cx = ring_px(i), cy = ring_py(i);
+    if (i >= ORR_REC_RINGS) return;
     if (!r->used) {
         gfx_circle(cx, cy, RING_R, 1, 1, 4, C_LIGHT);
         gfx_text_c(cx, cy - 2, F_SMALL, 1, C_LIGHT, "EMPTY");
@@ -375,8 +377,8 @@ static int ring_used(int i) { return music_view(U.M)->ring[i].used; }
 
 static void focus_step(int d)
 {
-    for (int k = 0; k < 5; k++) {
-        U.focus = (U.focus + d + 5) % 5;
+    for (int k = 0; k < ORR_REC_RINGS + 1; k++) {
+        U.focus = (U.focus + d + ORR_REC_RINGS + 1) % (ORR_REC_RINGS + 1);
         if (U.focus == 0 || ring_used(U.focus - 1)) return;
     }
     U.focus = 0;
@@ -578,8 +580,9 @@ static void album_draw(const ui_input_t *in)
     gfx_vline(240, 22, 206, C_LIGHT);
     const scene_t *sc = &orr_scenes[U.album_sel];
     /* a small picture of the scene's rings */
-    for (int r = 0; r < sc->nrings; r++) {
-        int cx = 282 + (r % 2) * 52, cy = 52 + (r / 2) * 46;
+    int nr = sc->nrings < ORR_REC_RINGS ? sc->nrings : ORR_REC_RINGS;
+    for (int r = 0; r < nr; r++) {
+        int cx = 282 + (r % 2) * 52, cy = 74;
         gfx_halo(cx, cy, 20, 8, sc->ring[r].momentum * 0.7f);
         gfx_disc(cx, cy, 19, C_DARK);
         gfx_circle(cx, cy, 17, 2, 0, 0, C_LIGHT);
@@ -587,7 +590,7 @@ static void album_draw(const ui_input_t *in)
         gfx_arc(cx, cy, 17, 4, a, a + 0.8f, C_LIGHT);
     }
     gfx_text(252, 150, F_MAIN, 1, C_LIGHT, sc->name);
-    char b[48]; snprintf(b, sizeof b, "%d BPM  %d RINGS", sc->bpm, sc->nrings);
+    char b[48]; snprintf(b, sizeof b, "%d BPM  %d RING%s", sc->bpm, nr, nr == 1 ? "" : "S");
     gfx_text(252, 164, F_SMALL, 1, C_LIGHT, b);
     /* the note, wrapped */
     char line[40]; int lx = 0, ly = 178; const char *p = sc->note;

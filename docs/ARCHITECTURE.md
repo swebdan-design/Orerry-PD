@@ -122,7 +122,7 @@ An 808-style step sequencer as the tenth TANK row, built for the CPU budget: the
 
 ## Build 10: two rings; the menu keeps playing
 
-* **Two recordable rings** (`ORR_REC_RINGS`), at Synth Centric's request after the device meter: each ring is a full synth voice and the rings were the load that tipped the device over. A third recording replaces the quieter ring; older pieces load their first two rings. Album scenes keep their authored rings (up to four).
+* **Two recordable rings** (`ORR_REC_RINGS`), at Synth Centric's request after the device meter: each ring is a full synth voice and the rings were the load that tipped the device over. A third recording replaces the quieter ring; older pieces load their first two rings. (Build 12: the album scenes too.)
 * **Nothing is written when the system menu opens.** The piece and the settings were saved on kEventPause; those file writes held up the audio, which is why the music stopped when the menu came up. They are now written on lock and exit only. While the menu is open the update loop stops, so the audio callback renders for itself (build 7's fallback).
 
 ## Build 11: review and optimisation
@@ -132,6 +132,10 @@ An 808-style step sequencer as the tenth TANK row, built for the CPU budget: the
 * **File operations brace the FIFO:** before any read or write the device fills the audio FIFO to about 180 ms, so saving to a slot doesn't run the audio dry.
 * **SYZYGY**, the album's bonus track: an 808 groove (scenes can now carry a DRUMS pattern with in and out times).
 * qemu now: idle 10.3, two rings 19.4, full 28.6 M/s (from 24.1, 44.8 and 78.7 in build 2).
+
+## Build 12: two rings everywhere
+
+Synth Centric: two rings, full stop. The album scenes now load at most two rings too (BINARY keeps its phasing pair, APHELION its first two rings), and the play screen shows the two rings either side of the live note. The engine's arrays and the save format still hold four, so older saves load (their first two rings).
 
 ## CPU estimate without hardware (tools/arm_cost.py)
 

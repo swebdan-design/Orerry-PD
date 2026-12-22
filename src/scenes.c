@@ -3,7 +3,7 @@
  * The album: eight authored scenes and a bonus track.  First drafts by the build; Synth Centric
  * re-authors them here.  The format is described in docs/SCENES.md.
  *
- * A scene is not a seed.  It sets a key, a tempo, two to four pre-recorded
+ * A scene is not a seed.  It sets a key, a tempo, one or two pre-recorded
  * rings and an arc of generator densities over 6-10 minutes.  The generators
  * improvise freshly on every play, so a scene keeps its character but never
  * sounds the same twice.
@@ -79,11 +79,9 @@ static const scene_key_t mo_k[] = {
     { 420, { 0, -1, -1, 0, 0 }, 0 }
 };
 
-/* 6 BINARY: four rings, a detuned phasing pair */
+/* 6 BINARY: a detuned phasing pair of rings */
 static const scene_note_t ut_r0[] = { N(0, 62, 0, -1, 150) };
 static const scene_note_t ut_r1[] = { N(0, 62, 0, -1, 140) };       /* the phasing twin */
-static const scene_note_t ut_r2[] = { N(0, 30, 2, 0, 120), N(32, 30, 4, 0, 110) };
-static const scene_note_t ut_r3[] = { N(8, 8, 6, 0, 100), N(40, 8, 5, 0, 100) };
 static const scene_key_t ut_k[] = {
     { 0, { 1, -1, -1, 2, -1 }, 0 }, { 120, { 2, 2, -1, 3, 1 }, 15 },
     { 280, { 3, 3, 2, 3, 2 }, 15 }, { 420, { 1, 1, 1, 2, 1 }, 5 },
@@ -104,7 +102,6 @@ static const scene_key_t cl_k[] = {
 /* 8 APHELION: everything on, then a long spin-down to silence */
 static const scene_note_t ll_r0[] = { N(0, 30, 0, -1, 160), N(32, 30, 5, -1, 140) };
 static const scene_note_t ll_r1[] = { N(0, 14, 2, 0, 140), N(16, 14, 4, 0, 130), N(32, 28, 3, 0, 130) };
-static const scene_note_t ll_r2[] = { N(4, 4, 7, 0, 110), N(36, 4, 6, 0, 110) };
 static const scene_key_t ll_k[] = {
     { 0, { 3, 4, 3, 4, 3 }, 0 }, { 120, { 5, 6, 4, 5, 5 }, 7 },
     { 220, { 5, 7, 5, 5, 6 }, 7 }, { 300, { 3, 4, 3, 3, 4 }, 7 },
@@ -147,12 +144,12 @@ const scene_t orr_scenes[ORR_SCENES] = {
       2, { R(vg_r0, 8, 1.0f), R(vg_r1, 4, 0.8f) }, K(vg_k), 0, -1, 0, NULL, 0, 0 },
     { "AXIAL TILT", "Bright, sparse, tilt-reactive.", 7, SC_MAJPENT, 80,
       2, { R(mo_r0, 4, 0.9f), R(mo_r1, 4, 1.0f) }, K(mo_k), 1, -1, 0, NULL, 0, 0 },
-    { "BINARY", "Four rings and a detuned phasing pair.", 5, SC_MINOR, 64,
-      4, { R(ut_r0, 4, 1.0f), R(ut_r1, 4, 1.0f), R(ut_r2, 4, 0.9f), R(ut_r3, 4, 0.8f) }, K(ut_k), 0, -1, -14, NULL, 0, 0 },
+    { "BINARY", "A detuned phasing pair of rings.", 5, SC_MINOR, 64,
+      2, { R(ut_r0, 4, 1.0f), R(ut_r1, 4, 1.0f) }, K(ut_k), 0, -1, -14, NULL, 0, 0 },
     { "CONJUNCTION", "ECHO answering pre-recorded phrases.", 10, SC_DORIAN, 72,
       2, { R(cl_r0, 4, 1.0f), R(cl_r1, 8, 0.9f) }, K(cl_k), 0, 0, 0, NULL, 0, 0 },
     { "APHELION", "Everything on, then a long spin-down.", 2, SC_MINOR, 72,
-      3, { R(ll_r0, 4, 1.0f), R(ll_r1, 4, 1.0f), R(ll_r2, 4, 0.9f) }, K(ll_k), 0, -1, 0, NULL, 0, 0 },
+      2, { R(ll_r0, 4, 1.0f), R(ll_r1, 4, 1.0f) }, K(ll_k), 0, -1, 0, NULL, 0, 0 },
     { "SYZYGY", "Bonus: an 808 groove under two rings.", 9, SC_MINOR, 84,
       2, { R(sy_r0, 4, 1.0f), R(sy_r1, 4, 0.9f) }, K(sy_k), 0, -1, 0, sy_drums, 60, 330 },
 };
@@ -166,7 +163,7 @@ void scene_to_piece(const scene_t *s, piece_t *p)
     memcpy(p->drums, drum_presets[1], sizeof p->drums);
     p->key = s->key; p->scale = s->scale; p->bpm = s->bpm;
     int fpb = 7200 / s->bpm;
-    for (int r = 0; r < s->nrings && r < ORR_RINGS; r++) {
+    for (int r = 0; r < s->nrings && r < ORR_REC_RINGS; r++) {
         const scene_ring_t *sr = &s->ring[r];
         piece_ring_t *pr = &p->ring[r];
         int n = sr->bars * fpb;

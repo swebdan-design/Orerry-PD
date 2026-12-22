@@ -35,7 +35,7 @@ A tap (under 400 ms) navigates; holding for 500 ms acts.
 
 ### Recording
 
-Hold Down to arm (the status line says ARMED). Recording starts with your first crank movement. Hold Down again to close the loop: its length snaps to the nearest of 1, 2, 4 or 8 bars at the current tempo. A recording under half a second is dropped. You can record two rings (to leave the Playdate's CPU room for everything else); a third recording replaces the quieter of the two. Album scenes can still play four. Holding Down while armed and silent cancels.
+Hold Down to arm (the status line says ARMED). Recording starts with your first crank movement. Hold Down again to close the loop: its length snaps to the nearest of 1, 2, 4 or 8 bars at the current tempo. A recording under half a second is dropped. You can record two rings (to leave the Playdate's CPU room for everything else); a third recording replaces the quieter of the two. Holding Down while armed and silent cancels.
 
 ### Crank docked
 

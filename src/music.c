@@ -845,7 +845,7 @@ static void scene_load(music_t *m, int idx)
     m->dsp.dly_time_s = m->dly_beats * 60.0f / (float)m->bpm;
     static piece_t sp;                       /* not the stage: the update loop may own it */
     scene_to_piece(s, &sp);
-    for (int i = 0; i < s->nrings && i < ORR_RINGS; i++) {
+    for (int i = 0; i < s->nrings && i < ORR_REC_RINGS; i++) {   /* two rings, album included */
         piece_ring_t *pr = &sp.ring[i];
         ring_from(m, i, pr->f, pr->nframes, pr->bars, pr->momentum);
         m->ring[i].authored = 1;
