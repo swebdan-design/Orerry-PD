@@ -4,6 +4,7 @@
 #                   needs the Playdate SDK (PLAYDATE_SDK_PATH or ~/.Playdate/config)
 #   make test       host tests (no SDK): engine, harmony, generators, saves,
 #                   and CORROSION's own 44 checks
+#   make album      the eight album scenes as audio in build/album (host)
 #   make tour       every screen as a PNG in build/screens (host)
 #   make audio      a 3-minute performance as a WAV in build/ (host)
 #   make soak       60 minutes of music with everything on (host)
@@ -33,7 +34,7 @@ SRC     = platform/main.c platform/syscalls.c $(CORE_SRC) $(UI_SRC) $(CORR_SRC)
 UINCDIR = src corrosion platform
 VPATH  += src:corrosion:platform
 
-.PHONY: check test tour audio soak launcher host video
+.PHONY: check test tour audio soak launcher host video album
 all: check
 
 ifneq ($(SDK),)
@@ -70,6 +71,9 @@ tour: build/sim
 	ORRERY_DATA=build/simdata ./build/sim tour build/screens
 	python3 tools/pbm2png.py build/screens --scale 2
 
+album: build/sim
+	mkdir -p build/album
+	ORRERY_DATA=build/simdata ./build/sim album build/album
 audio: build/sim
 	@rm -rf build/simdata && mkdir -p build/simdata
 	ORRERY_DATA=build/simdata ./build/sim audio build 180

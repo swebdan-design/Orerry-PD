@@ -273,6 +273,37 @@ static int audio(const char *dir, int secs)
     return 0;
 }
 
+/* the album: each scene played docked, as album mode does, until it ends
+ * (its rings run down, then the 15 s fade), one WAV per scene and one of all */
+static int album(const char *dir)
+{
+    static int16_t aL[ORR_FRAME_SAMPLES], aR[ORR_FRAME_SAMPLES];
+    char all[700]; snprintf(all, sizeof all, "%s/ORRERY_album.raw", dir);
+    FILE *fa = fopen(all, "wb");
+    for (int sc = 0; sc < ORR_SCENES; sc++) {
+        music_t *m = music_get();
+        music_init(m, 1000 + (uint32_t)sc);
+        cmd_t k = { CMD_SCENE, (int16_t)sc, 1, 0, 0, 0 }; music_post(m, &k);
+        char p[700]; snprintf(p, sizeof p, "%s/%02d_%s.raw", dir, sc + 1, orr_scenes[sc].name);
+        for (char *q = p + strlen(dir) + 1; *q; q++) if (*q == ' ') *q = '_';
+        FILE *f = fopen(p, "wb");
+        int frames = 0;
+        for (; frames < 15 * 60 * ORR_FPS; frames++) {
+            cmd_t a = { CMD_ALBUM, 1, 0, 0, 0, 0 }; music_post(m, &a);
+            cmd_t in = { CMD_INPUT, 0, 0, 0, 0, 0 }; music_post(m, &in);
+            music_render(m, aL, aR, ORR_FRAME_SAMPLES);
+            for (int i = 0; i < ORR_FRAME_SAMPLES; i++) { fwrite(&aL[i], 2, 1, f); fwrite(&aR[i], 2, 1, f); fwrite(&aL[i], 2, 1, fa); fwrite(&aR[i], 2, 1, fa); }
+            if (music_view(m)->ended) break;
+        }
+        static const int16_t z[2] = { 0, 0 };
+        for (int i = 0; i < ORR_OUT_SR * 2; i++) fwrite(z, 2, 2, fa);    /* two seconds between tracks */
+        fclose(f);
+        printf("%d %s: %d:%02d\n", sc + 1, orr_scenes[sc].name, frames / ORR_FPS / 60, frames / ORR_FPS % 60);
+    }
+    fclose(fa);
+    return 0;
+}
+
 static int soak(int minutes)
 {
     boot(99);
@@ -401,6 +432,7 @@ int main(int argc, char **argv)
     if (e) snprintf(datadir, sizeof datadir, "%s", e);
     if (!strcmp(argv[1], "tour") && argc > 2) return tour(argv[2]);
     if (!strcmp(argv[1], "audio") && argc > 3) return audio(argv[2], atoi(argv[3]));
+    if (!strcmp(argv[1], "album") && argc > 2) return album(argv[2]);
     if (!strcmp(argv[1], "soak") && argc > 2) return soak(atoi(argv[2]));
     if (!strcmp(argv[1], "video") && argc > 2) return video(argv[2]);
     if (!strcmp(argv[1], "launcher") && argc > 2) { launcher(argv[2]); return 0; }
