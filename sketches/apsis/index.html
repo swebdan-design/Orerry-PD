@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Apsis orbit sketch</title>
+<meta name="claude:search" content="A playable music sketch on a drawn two-screen handheld. You draw loops around a sun; each becomes an orbit whose shape is its melody, and each note leaves a star on the upper screen. Orbits fade unless you push them. Looks like bone-coloured dithered pixels on warm black with brass highlights. A generative ambient instrument or sound toy.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=Jersey+10&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#25221d;--ink:#e4dfd2;--dim:#b3ad9f;--line:#59534a;--brass:#e0a33e;--shell:#c9c3b4;--s:1.5}
+*{box-sizing:border-box;min-width:0}
+html,body{min-height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+main{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:20px 36px;padding:16px;min-height:100vh}
+#ds{flex:none;perspective:1400px;user-select:none;-webkit-user-select:none}
+.half{position:relative;width:calc(256px*var(--s) + 36px);height:calc(192px*var(--s) + 24px);background:var(--shell);padding:12px 18px;box-shadow:inset 0 0 0 2px #e6e1d4,inset 0 -5px 0 #a8a294}
+.lid{border-radius:16px 16px 4px 4px;transform-origin:50% calc(100% + 9px);transform-style:preserve-3d;transition:transform 1s ease-in-out;z-index:2}
+.base{border-radius:4px 4px 16px 16px}
+.back{position:absolute;inset:0;border-radius:inherit;background:#bdb7a8;box-shadow:inset 0 0 0 2px #dcd7ca;transform:rotateX(180deg);backface-visibility:hidden;-webkit-backface-visibility:hidden;display:grid;place-items:center;color:#7a7467;font:44px "Jersey 10",monospace}
+.shut .lid{transform:rotateX(-180deg)}
+.hinge{height:18px;margin:0 26px;background:linear-gradient(#8e8879,#d8d3c6 40%,#7d7769);border-inline:22px solid #a39d8e}
+canvas{display:block;width:calc(256px*var(--s));height:calc(192px*var(--s));image-rendering:pixelated;background:#312f28;outline:3px solid #1b1915;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+#table{touch-action:none;cursor:crosshair}
+#table:focus-visible{outline-color:var(--brass)}
+aside{flex:1 1 220px;max-width:400px}
+h1{font:400 48px/1 "Jersey 10",monospace;margin:0 0 6px}
+p{margin:0 0 12px}
+dl{margin:0 0 14px;display:grid;gap:6px}
+dt{font-weight:600;display:inline}dd{display:inline;margin:0;color:var(--dim)}
+#say{min-height:3em;margin:0 0 12px;color:var(--brass)}
+fieldset{border:0;padding:0;margin:0 0 12px;display:flex;flex-wrap:wrap;gap:8px}
+legend{padding:0 0 4px;color:var(--dim);font-size:14px}
+button{min-height:44px;padding:0 14px;background:none;border:2px solid var(--line);border-radius:6px;color:var(--ink);font:inherit;cursor:pointer}
+button:hover{border-color:var(--dim)}
+button:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+small{color:var(--dim);font-size:14px}
+@media(prefers-reduced-motion:reduce){.lid{transition:none}}
+</style></head><body>
+<main>
+<div id="ds">
+ <div class="half lid"><canvas id="sky" width="256" height="192" role="img" aria-label="The sky: a star for every note played"></canvas><div class="back" aria-hidden="true">Apsis</div></div>
+ <div class="hinge"></div>
+ <div class="half base"><canvas id="table" width="256" height="192" tabindex="0" role="application" aria-label="The table: draw loops around the sun. Keys: N adds an orbit, 1 to 5 push an orbit, shift with 1 to 5 brakes it."></canvas></div>
+</div>
+<aside>
+ <h1>Apsis</h1>
+ <p>Draw a loop around the sun. Its shape is the melody.</p>
+ <p id="say" role="status">Touch the lower screen to start the sound.</p>
+ <dl>
+  <div><dt>Near the sun</dt> <dd>is higher, faster, brighter.</dd></div>
+  <div><dt>Tend it:</dt> <dd>stroke from a body, along its path to push, against it to brake.</dd></div>
+  <div><dt>Reshape it:</dt> <dd>drag the small diamond at its far end.</dd></div>
+ </dl>
+ <fieldset id="skies"><legend>Start from a sky</legend></fieldset>
+ <fieldset id="parts"><legend>What else plays</legend></fieldset>
+ <fieldset><legend>The console</legend><button id="lid" aria-pressed="false">Close the lid</button><button id="mute" aria-pressed="false">Mute</button></fieldset>
+ <small>Keys: N adds an orbit, 1–5 push, Shift+1–5 brake.</small>
+</aside>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i), TAU=Math.PI*2, W=256, H=192, SX=128, SY=96;
+const RMIN=11, RMAX=90, MAXB=5, BPM=66, S16=60/BPM/4, LIFE=130, FALL=.22;
+const DARK='#312f28', BONE='#d2cdc0', DIM='#8a8577', BRASS='#e0a33e';
+const clamp=(x,a,b)=>x<a?a:x>b?b:x, wrap=a=>a-TAU*Math.round(a/TAU), still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const say=t=>{ if($('say').textContent!==t) $('say').textContent=t; };
+
+/* ---- one clock for everything: sixteenths since the start ---- */
+let ctx=null, live=false, off=0;
+const now=()=>live?ctx.currentTime+off:performance.now()/1000;
+const sixteenth=()=>now()/S16;
+
+/* ---- harmony: five-note skies over a bass; a syzygy moves to the next ---- */
+const CHORDS=[{b:38,s:[2,5,7,9,0]},{b:34,s:[7,10,0,2,5]},{b:41,s:[5,7,9,0,2]},{b:43,s:[9,0,2,4,7]}];
+let chord=0;
+function midi(d){ const s=CHORDS[chord].s.slice().sort((a,b)=>a-b); return 48+s[((d%5)+5)%5]+12*Math.floor(d/5); }
+const hz=m=>440*2**((m-69)/12);
+
+/* ---- orbits ---- */
+let bodies=[], nextId=1, ended=false, played=false;
+const barsFor=a=>a<27?1:a<42?2:a<62?4:8;
+/* phase counts whole turns and comes straight from the shared clock, so orbits cannot drift */
+const phaseAt=(b,k)=>b.ph+k/(16*b.bars);
+function setShape(b,rp,ra,w,k,quant){
+  const p=phaseAt(b,k);
+  rp=clamp(rp,RMIN,RMAX); ra=clamp(ra,rp,RMAX); if(rp/ra<.16) rp=ra*.16;
+  b.a=(rp+ra)/2; b.e=(ra-rp)/(ra+rp); b.w=w-b.pre*k; b.bars=barsFor(b.a);
+  b.ph=p-k/(16*b.bars);
+  if(quant) b.ph=Math.round(b.ph*8*b.bars)/(8*b.bars);        /* the near point lands on an eighth */
+  b.turn=Math.floor(phaseAt(b,k));
+}
+function at(b,k){
+  const M=TAU*(phaseAt(b,k)%1); let E=M+b.e*Math.sin(M);
+  for(let i=0;i<6;i++) E-=(E-b.e*Math.sin(E)-M)/(1-b.e*Math.cos(E));
+  const nu=2*Math.atan2(Math.sqrt(1+b.e)*Math.sin(E/2),Math.sqrt(1-b.e)*Math.cos(E/2));
+  const sh=b.mom<FALL?Math.pow(Math.max(b.mom,0)/FALL,.7):1, r0=b.a*(1-b.e*Math.cos(E)), r=r0*sh;
+  const th=b.w+b.pre*k+b.dir*nu;
+  return {x:SX+r*Math.cos(th),y:SY+r*Math.sin(th),r,th,sh,v:Math.sqrt(Math.max(0,2*b.a/r0-1))};
+}
+const radius=(b,nu)=>b.a*(1-b.e*b.e)/(1+b.e*Math.cos(nu));
+const degree=r=>clamp(Math.round((RMAX-r)/(RMAX-RMIN)*12),0,14);
+function add(rp,ra,w,dir,th,mom=1){
+  if(ended){ stars=[]; lines=[]; ended=false; chord=0; }
+  const up=bodies.filter(b=>b.mom>FALL);
+  if(up.length>=MAXB){ up.sort((a,b)=>a.mom-b.mom)[0].mom=FALL*.95; say('Five at most. The weakest orbit is falling in.'); }
+  const k=sixteenth(), b={id:nextId++,dir,mom,heat:1,bend:0,ph:0,bars:1,pre:TAU/(16*(70+Math.random()*50))*(Math.random()<.5?-1:1),deg:-1,log:[],glow:0,moon:0,last:null};
+  setShape(b,rp,ra,w,k,false);
+  const nu=wrap(dir*(th-w)), E=2*Math.atan2(Math.sqrt(1-b.e)*Math.sin(nu/2),Math.sqrt(1+b.e)*Math.cos(nu/2));
+  b.ph=(E-b.e*Math.sin(E))/TAU-k/(16*b.bars); b.ph=Math.round(b.ph*8*b.bars)/(8*b.bars); b.turn=Math.floor(phaseAt(b,k));
+  bodies.push(b); played=true; return b;
+}
+function push(b,amt){
+  if(b.mom<=0) return;
+  b.mom=clamp(b.mom+amt,0,1);
+  if(amt>0) b.heat=clamp(b.heat+amt*3,0,1); else b.bend=clamp(b.bend+amt*160,-60,0);
+}
+
+/* ---- sound: what a DS could do.  Each body is two looping tones, dark and
+ * bright, crossfaded (no filter); the space is two capture-style echoes ---- */
+let out,echoIn,waveD,waveB; const voice=new Map(), on={sun:true,moons:true,comet:true,aligned:true};
+function audio(){
+  if(ctx){ if(ctx.state!=='running') ctx.resume(); return; }
+  const AC=window.AudioContext||window.webkitAudioContext; if(!AC){ say('This browser cannot play the sound.'); return; }
+  ctx=new AC();
+  const wave=f=>{ const n=24, im=new Float32Array(n); for(let i=1;i<n;i++) im[i]=f(i); return ctx.createPeriodicWave(new Float32Array(n),im); };
+  waveD=wave(i=>i===1?1:i===2?.22:i===3?.08:0); waveB=wave(i=>1/Math.pow(i,1.25));
+  out=ctx.createGain(); out.gain.value=0;
+  const comp=ctx.createDynamicsCompressor(); comp.threshold.value=-14; comp.ratio.value=4; comp.release.value=.4;
+  const spk=ctx.createBiquadFilter(); spk.type='lowpass'; spk.frequency.value=6500;
+  out.connect(comp).connect(spk).connect(ctx.destination);
+  echoIn=ctx.createGain(); const d=[3,5].map((n,i)=>{ const x=ctx.createDelay(3), lp=ctx.createBiquadFilter(), g=ctx.createGain(), p=ctx.createStereoPanner(), w=ctx.createGain();
+    x.delayTime.value=S16*n; lp.type='lowpass'; lp.frequency.value=1700; g.gain.value=.52; p.pan.value=i?.6:-.6; w.gain.value=.55;
+    echoIn.connect(x); x.connect(lp).connect(g); lp.connect(w).connect(p).connect(out); return {x,g}; });
+  d[0].g.connect(d[1].x); d[1].g.connect(d[0].x);
+  const go=()=>{ if(live||ctx.state!=='running') return; off=now()-ctx.currentTime; live=true; tick=Math.ceil(sixteenth()); out.gain.setTargetAtTime(muted?0:.9,ctx.currentTime,.4); if($('say').textContent.startsWith('Touch')) say('Draw a loop around the sun.'); };
+  ctx.onstatechange=go; ctx.resume().then(go,()=>{});
+}
+function voiceFor(b){
+  let v=voice.get(b.id); if(v) return v;
+  const mk=(w,dt)=>{ const o=ctx.createOscillator(), g=ctx.createGain(); o.setPeriodicWave(w); o.detune.value=dt; g.gain.value=0; o.connect(g); o.start(); return {o,g,dt}; };
+  v={d:mk(waveD,-3),b:mk(waveB,4),g:ctx.createGain(),p:ctx.createStereoPanner()}; v.g.gain.value=0;
+  v.d.g.connect(v.g); v.b.g.connect(v.g); v.g.connect(v.p); v.p.connect(out); v.p.connect(echoIn); voice.set(b.id,v); return v;
+}
+function drop(id){ const v=voice.get(id); if(!v) return; voice.delete(id); const t=ctx.currentTime; v.g.gain.cancelScheduledValues(t); v.g.gain.setTargetAtTime(0,t,.25); v.d.o.stop(t+2); v.b.o.stop(t+2); }
+function note(type,m,vel,t,att,dec,pan=0,send=.6){
+  if(!live) return; const o=ctx.createOscillator(), g=ctx.createGain(), p=ctx.createStereoPanner(), s=ctx.createGain();
+  if(type==='dark') o.setPeriodicWave(waveD); else o.type=type;
+  o.frequency.value=hz(m); p.pan.value=pan; s.gain.value=send; g.gain.value=0;
+  g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(vel,t+att); g.gain.setTargetAtTime(0,t+att,dec);
+  let src=o; if(type==='sawtooth'){ const f=ctx.createBiquadFilter(); f.type='lowpass'; f.Q.value=9; f.frequency.setValueAtTime(900,t); f.frequency.setTargetAtTime(230,t,.12); o.connect(f); src=f; }
+  src.connect(g).connect(p).connect(out); p.connect(s).connect(echoIn); o.start(t); o.stop(t+att+dec*7);
+  o.onended=()=>{ p.disconnect(); s.disconnect(); };
+}
+
+/* ---- the sequencer: everything lands on a sixteenth of the shared clock ---- */
+let tick=Math.ceil(sixteenth()), due=[], comet=null, nextComet=tick+16*12, lastSyz=-1e9, syz=null, flare=0, sunHit=0; const pairs=new Map();
+function step(k){
+  const t=live?k*S16-off:0, stars_=[];
+  const pos=[];
+  for(const b of bodies.slice()){
+    b.mom-=S16/LIFE*(b.mom<FALL?1.6:1); b.heat*=Math.exp(-S16/9); b.bend*=Math.exp(-S16/2.5); b.moon*=.8;
+    if(b.mom<=0){ bodies.splice(bodies.indexOf(b),1); if(live) drop(b.id); flare=1; if(on.sun) note('dark',CHORDS[chord].b+12,.16,t,.3,1.4);
+      if(!bodies.length){ ended=true; comet=null; say('The last orbit has fallen, and the piece is over. The stars above are what you played. Draw to begin a new sky.'); } continue; }
+    const p=at(b,k), d=degree(p.r), turn=Math.floor(phaseAt(b,k)), round=turn!==b.turn, fresh=d!==b.deg||(round&&b.e<.1); b.turn=turn;
+    pos.push({b,p});
+    const bright=clamp((p.v-.45)/1.5,0,1)*(.35+.65*b.mom), lev=.15*(.45+.55*bright)*Math.min(1,b.mom/.5)*(1-.4*d/14);
+    if(live){ const v=voiceFor(b), f=hz(midi(d)), g=v.g.gain;
+      for(const x of [v.d,v.b]){ x.o.frequency.setTargetAtTime(f,t,.018); x.o.detune.setTargetAtTime(x.dt+b.bend,t,.05); }
+      v.d.g.gain.setTargetAtTime(1-.6*bright,t,.1); v.b.g.gain.setTargetAtTime(.8*bright,t,.1); v.p.pan.setTargetAtTime(clamp((p.x-SX)/110,-.8,.8),t,.1);
+      if(fresh){ g.setTargetAtTime(lev*.3,t,.018); g.setTargetAtTime(lev,t+.06,.11); } else g.setTargetAtTime(lev,t,.3); }
+    if(fresh){ b.glow=1; b.log.push({k,d}); rise(b,p,d,k); }
+    b.deg=d;
+    if(round){                                             /* a phrase is done: its moon may answer */
+      const ph=b.log.slice(-6); b.log=[];
+      if(on.moons&&b.mom>FALL&&ph.length>1&&Math.random()<.55){ const len=ph.at(-1).k-ph[0].k, sc=len>16?16/len:1; let l=-1;
+        for(const n of ph){ const w=Math.max(l+1,Math.round((n.k-ph[0].k)*sc)); l=w; due.push({k:k+4+w,d:Math.min(n.d+5,16),b}); } }
+    }
+  }
+  const mean=bodies.length?bodies.reduce((s,b)=>s+b.mom,0)/bodies.length:0;
+  if(on.sun&&mean>0&&k%32===0){ note('dark',CHORDS[chord].b,.1+.12*mean,t,.05,1.5,0,.15); note('triangle',CHORDS[chord].b+12,.035,t,.08,1.1,0,.2); sunHit=1; }
+  due=due.filter(n=>{ if(n.k>k) return true; if(bodies.includes(n.b)&&on.moons){ note('sine',midi(n.d),.045,t,.012,.32,Math.sin(n.d),.9); n.b.moon=1; } return false; });
+  /* alignments: two bodies on one line out from the sun */
+  let bell=false;
+  for(let i=0;i<pos.length;i++) for(let j=i+1;j<pos.length;j++){ const A=pos[i],B=pos[j], key=A.b.id+'-'+B.b.id, d=wrap(A.p.th-B.p.th), q=pairs.get(key)||{d,k:-99};
+    if(q.d*d<=0&&q.d!==d&&Math.abs(d-q.d)<1&&k-q.k>8){ q.k=k; bell=true;
+      if(on.aligned) note('sine',midi(10+(A.b.id+B.b.id)%4),.03,t,.03,.8,clamp((A.p.x-SX)/100,-.7,.7),1);
+      lineUp.push({a:A.b,b:B.b,t:1}); }
+    q.d=d; pairs.set(key,q); }
+  if(bell&&on.aligned&&k-lastSyz>256) for(const A of pos){ const n=pos.filter(B=>Math.abs(wrap(A.p.th-B.p.th))<.17); if(n.length>2){ lastSyz=k; chord=(chord+1)%CHORDS.length; syz={th:A.p.th,t:1};
+      [0,2,4].forEach((x,i)=>note('sine',midi(5+x),.035,t+i*.09,.06,1.6,(i-1)*.5,1)); note('dark',CHORDS[chord].b,.2,t,.06,1.8,0,.2); say('A syzygy: three in a line. The harmony has moved.'); break; } }
+  /* the comet: a rare acid line passing through */
+  if(on.comet&&bodies.length&&k>=nextComet&&!comet){ comet={k,y:30+Math.random()*50,dir:Math.random()<.5?1:-1,line:Array.from({length:16},()=>Math.random()<.62?Math.floor(Math.random()*5):-1)}; say('A comet is passing.'); }
+  if(comet){ const i=k-comet.k; if(i>=64){ comet=null; nextComet=k+16*(18+Math.floor(Math.random()*16)); }
+    else if(on.comet&&i%2===0){ const n=comet.line[(i/2)%16]; if(n>=0) note('sawtooth',midi(n)-12,.07*Math.sin(Math.PI*(i+1)/64),t,.006,.11,comet.dir*(i/32-1)*.8,.5); } }
+}
+function run(){
+  if(ctx&&live&&ctx.state!=='running') return;
+  const ahead=live?(document.hidden?1.3:.1):0, k=sixteenth();
+  if(tick<k-64) tick=Math.floor(k);                       /* after a long sleep: carry on, don't catch up */
+  while(tick<=k+ahead/S16) step(tick++);
+}
+
+/* ---- the sky ---- */
+let stars=[], lines=[], fly=[], lineUp=[];
+const turnAt=k=>k*TAU/(16*220);                            /* the sky turns once in 220 bars */
+function rise(b,p,d,k){
+  const jx=((b.id*37+d*53)%15)-7, x=clamp(SX+(p.x-SX)*1.25+jx,6,250), y=clamp(176-d*11.5+((b.id*29+d*17)%9)-4,6,186);
+  const a=-turnAt(k), dx=x-SX, dy=y-SY, s={x:dx*Math.cos(a)-dy*Math.sin(a),y:dx*Math.sin(a)+dy*Math.cos(a),n:1,lit:0};
+  let hit=stars.find(q=>Math.hypot(q.x-s.x,q.y-s.y)<4); if(hit) hit.n=Math.min(hit.n+1,6); else { stars.push(s); hit=s; if(stars.length>420) stars.shift(); }
+  if(b.last&&b.last!==hit&&Math.hypot(b.last.x-hit.x,b.last.y-hit.y)<80){ lines.push({a:b.last,b:hit}); if(lines.length>46) lines.shift(); }
+  b.last=hit; if(fly.length<40) fly.push({x:p.x,y:p.y,s:hit,t:0});
+}
+
+/* ---- drawing: whole pixels, two tones and brass ---- */
+const T=$('table'), top_=$('sky').getContext('2d'), bot=T.getContext('2d');
+const BAY=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+const px=(c,x,y,w=1,h=1)=>c.fillRect(Math.round(x),Math.round(y),w,h);
+function halo(c,cx,cy,r0,r1,lv){ cx=Math.round(cx); cy=Math.round(cy); const R=Math.ceil(r1);
+  for(let y=-R;y<=R;y++) for(let x=-R;x<=R;x++){ const d=Math.hypot(x,y); if(d<r0||d>r1) continue; if((1-(d-r0)/(r1-r0))*lv*16>BAY[((cy+y)&3)*4+((cx+x)&3)]+.5) c.fillRect(cx+x,cy+y,1,1); } }
+function disc(c,cx,cy,r){ cx=Math.round(cx); cy=Math.round(cy); const R=Math.ceil(r); for(let y=-R;y<=R;y++){ const w=Math.floor(Math.sqrt(Math.max(0,r*r-y*y))); if(Math.abs(y)<=r) c.fillRect(cx-w,cy+y,2*w+1,1); } }
+function line(c,x0,y0,x1,y1,gap=1){ const n=Math.max(1,Math.ceil(Math.max(Math.abs(x1-x0),Math.abs(y1-y0)))); for(let i=0;i<=n;i+=gap) px(c,x0+(x1-x0)*i/n,y0+(y1-y0)*i/n); }
+function far(b,k){ const th=b.w+b.pre*k+Math.PI, r=b.a*(1+b.e); return {x:SX+r*Math.cos(th),y:SY+r*Math.sin(th)}; }
+function orbitPath(c,b,k,sh){ const w=b.w+b.pre*k, n=Math.ceil(b.a*7), lit=b.mom>.6?8:b.mom>.35?5:3; let l='';
+  for(let i=0;i<n;i++){ if(i%8>=lit) continue; const nu=TAU*i/n, r=radius(b,nu)*sh, x=Math.round(SX+r*Math.cos(w+nu)), y=Math.round(SY+r*Math.sin(w+nu)), q=x+','+y; if(q!==l) c.fillRect(x,y,1,1); l=q; } }
+let t0=performance.now();
+function frame(ms){
+  const dt=Math.min(.1,(ms-t0)/1000); t0=ms; const k=sixteenth();
+  flare*=Math.exp(-dt/1.2); sunHit*=Math.exp(-dt/.5);
+  const c=bot; c.fillStyle=DARK; c.fillRect(0,0,W,H);
+  c.fillStyle=DIM; for(let i=0;i<48;i++){ const a=TAU*i/48, r=i%4?93:92; px(c,SX+r*Math.cos(a),SY+r*Math.sin(a)); if(i%4===0) px(c,SX+94*Math.cos(a),SY+94*Math.sin(a)); }
+  if(syz){ syz.t-=dt/3.5; c.fillStyle=BRASS; if(syz.t>0) line(c,SX,SY,SX+150*Math.cos(syz.th),SY+150*Math.sin(syz.th),syz.t>.5?1:2); else syz=null; }
+  const P=new Map(bodies.map(b=>[b,at(b,k)]));
+  lineUp=lineUp.filter(l=>{ l.t-=dt/1.1; if(l.t<=0||!P.has(l.a)||!P.has(l.b)) return false; c.fillStyle=BONE; const p=P.get(l.a),q=P.get(l.b); line(c,p.x,p.y,q.x,q.y,3); return true; });
+  /* the sun */
+  c.fillStyle=flare>.15?BRASS:BONE; halo(c,SX,SY,5,12+sunHit*4+flare*16,.75); disc(c,SX,SY,5+(sunHit>.4?1:0));
+  c.fillStyle=DARK; disc(c,SX,SY,2);
+  for(const [b,p] of P){
+    b.glow*=Math.exp(-dt/.45);
+    c.fillStyle=drag&&drag.b===b?BRASS:b.mom<.35?DIM:BONE; orbitPath(c,b,k,p.sh);
+    if(b.mom>FALL){ const f=far(b,k); c.fillStyle=DARK; px(c,f.x-3,f.y-3,7,7); c.fillStyle=drag&&drag.b===b&&drag.mode==='far'?BRASS:BONE; for(let y=-3;y<=3;y++){ const w=3-Math.abs(y); px(c,f.x-w,f.y+y); px(c,f.x+w,f.y+y); } }
+    const R=2.5+b.mom*1.5; c.fillStyle=DARK; disc(c,p.x,p.y,R+2);
+    c.fillStyle=b.heat>.3?BRASS:BONE; halo(c,p.x,p.y,R+1,R+4+b.glow*7,.25+b.glow*.6); disc(c,p.x,p.y,R);
+    if(b.heat>.12&&b.heat<=.3){ c.fillStyle=BRASS; disc(c,p.x,p.y,R*.5); }
+    if(on.moons){ const m=now()*1.4+b.id*2; c.fillStyle=b.moon>.2?BRASS:BONE; px(c,p.x+Math.cos(m)*(R+6)-.5,p.y+Math.sin(m)*(R+6)-.5,2,2); }
+  }
+  if(comet){ const u=clamp((k-comet.k)/64,0,1), x=comet.dir>0?-20+u*296:276-u*296, y=comet.y+Math.sin(u*3)*26; c.fillStyle=BRASS; disc(c,x,y,2); c.fillStyle=BONE; for(let i=3;i<44;i++) if(BAY[(i*5)&15]/16>i/46) px(c,x-comet.dir*i,y-Math.cos(u*3)*i*.12+((i*7)%5-2)*i/40); }
+  if(drag&&drag.mode==='draw'){ c.fillStyle=BONE; const q=drag.pts; for(let i=1;i<q.length;i++) line(c,q[i-1].x,q[i-1].y,q[i].x,q[i].y); const f=fit(q); if(f){ c.fillStyle=BRASS; for(let i=0;i<160;i+=2){ const nu=TAU*i/160,r=(2*f.rp*f.ra/(f.rp+f.ra))/(1+(f.ra-f.rp)/(f.ra+f.rp)*Math.cos(nu)); px(c,SX+r*Math.cos(f.w+nu),SY+r*Math.sin(f.w+nu)); } } }
+  /* the sky */
+  const s=top_, a=turnAt(k), ca=Math.cos(a), sa=Math.sin(a), pos=q=>[SX+q.x*ca-q.y*sa,SY+q.x*sa+q.y*ca];
+  s.fillStyle=DARK; s.fillRect(0,0,W,H);
+  s.fillStyle=DIM; lines.forEach((l,i)=>{ if(!l.a.lit||!l.b.lit) return; const [x0,y0]=pos(l.a),[x1,y1]=pos(l.b); line(s,x0,y0,x1,y1,ended||i>lines.length-14?2:4); });
+  for(const q of stars){ if(!q.lit) continue; q.lit=Math.max(.01,q.lit-dt*.5); const [x,y]=pos(q); s.fillStyle=q.lit>.35?BRASS:BONE;
+    if(q.n>1||q.lit>.3) px(s,x,y,2,2); else px(s,x,y); if(q.n>3||q.lit>.6){ px(s,x-2,y); px(s,x+3,y+1); px(s,x,y-2); px(s,x+1,y+3); } }
+  if(syz){ s.fillStyle=BRASS; for(let i=0;i<W;i+=2) if(BAY[(i>>1)&15]/16<syz.t) px(s,i,190); }
+  fly=fly.filter(f=>{ f.t+=dt/(still?.05:1.1); if(f.t>=1){ f.s.lit=1; return false; } const e=f.t*f.t*(3-2*f.t), [x,y]=pos(f.s), X=f.x+(x-f.x)*e, Y=(f.y+216)+(y-f.y-216)*e;
+    const g=Y>=216?bot:Y<192?top_:null; if(g){ g.fillStyle=BONE; px(g,X,Y>=216?Y-216:Y,1,2); } return true; });
+  requestAnimationFrame(frame);
+}
+
+/* ---- the stylus ---- */
+let drag=null;
+/* an orbit with the sun at its focus is a straight-line fit: 1/r = A + B cos + C sin */
+function fit(pts){
+  let sweep=0; for(let i=1;i<pts.length;i++) sweep+=wrap(pts[i].th-pts[i-1].th);
+  if(Math.abs(sweep)<3.9) return null;
+  const m=[[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+  for(let i=1;i<pts.length;i++){ const p=pts[i], r=clamp(p.r,RMIN,RMAX+6), v=[1,Math.cos(p.th),Math.sin(p.th),1/r], w=Math.abs(wrap(p.th-pts[i-1].th))*r*r; for(let a=0;a<3;a++) for(let b=0;b<4;b++) m[a][b]+=w*v[a]*v[b]; }
+  for(let i=0;i<3;i++){ let q=i; for(let j=i+1;j<3;j++) if(Math.abs(m[j][i])>Math.abs(m[q][i])) q=j; [m[i],m[q]]=[m[q],m[i]]; if(Math.abs(m[i][i])<1e-9) return null; for(let j=0;j<3;j++) if(j!==i){ const f=m[j][i]/m[i][i]; for(let c=i;c<4;c++) m[j][c]-=f*m[i][c]; } }
+  const A=m[0][3]/m[0][0],B=m[1][3]/m[1][1],C=m[2][3]/m[2][2], e=Math.min(.72,Math.hypot(B,C)/Math.max(A,1e-4)), p=1/Math.max(A,1/140);
+  const rp=clamp(p/(1+e),RMIN,RMAX), ra=clamp(p/(1-e),rp,RMAX);
+  return {rp,ra,w:Math.atan2(C,B),dir:sweep>0?1:-1};
+}
+const where=ev=>{ const q=T.getBoundingClientRect(), x=(ev.clientX-q.left)*W/q.width, y=(ev.clientY-q.top)*H/q.height; return {x,y,r:Math.hypot(x-SX,y-SY),th:Math.atan2(y-SY,x-SX)}; };
+T.addEventListener('pointerdown',ev=>{
+  if(drag) return; ev.preventDefault(); T.focus({preventScroll:true}); audio(); T.setPointerCapture(ev.pointerId);
+  const p=where(ev), k=sixteenth(), reach=ev.pointerType==='touch'?17:12; let best=null, bd=reach;
+  for(const b of bodies){ if(b.mom<=FALL) continue; const q=at(b,k), d=Math.hypot(q.x-p.x,q.y-p.y), f=far(b,k), g=Math.hypot(f.x-p.x,f.y-p.y)+2; if(d<bd){ bd=d; best={b,mode:'tend'}; } if(g<bd){ bd=g; best={b,mode:'far'}; } }
+  drag=best||{mode:'draw',pts:[p]}; drag.p=p; drag.id=ev.pointerId; drag.moved=0;
+});
+T.addEventListener('pointermove',ev=>{
+  if(!drag||ev.pointerId!==drag.id) return; const evs=ev.getCoalescedEvents?.()||[]; for(const e of evs.length?evs:[ev]){ const p=where(e), k=sixteenth();
+    if(drag.mode==='draw'){ if(Math.hypot(p.x-drag.p.x,p.y-drag.p.y)<1.5) continue; if(p.r>4) drag.pts.push(p); }
+    else if(drag.mode==='tend'){ const b=drag.b, w=b.w+b.pre*k, nu=p.th-w; /* along the path at the stylus's angle */
+      const r=radius(b,nu), dr=r*r*b.e*Math.sin(nu)/(b.a*(1-b.e*b.e)); let tx=dr*Math.cos(p.th)-r*Math.sin(p.th), ty=dr*Math.sin(p.th)+r*Math.cos(p.th); const n=Math.hypot(tx,ty)||1;
+      const go=((p.x-drag.p.x)*tx+(p.y-drag.p.y)*ty)/n*b.dir; push(b,go*.0045); drag.moved+=go; }
+    else { const b=drag.b, rp=drag.rp??(drag.rp=b.a*(1-b.e)), r=clamp(p.r,RMIN,RMAX); setShape(b,Math.min(rp,r),Math.max(rp,r),r>=rp?p.th+Math.PI:p.th,k,false); b.heat=Math.max(b.heat,.5); }
+    drag.p=p; }
+});
+function lift(ev){
+  if(!drag||ev.pointerId!==drag.id) return; const d=drag; drag=null;
+  if(ev.type==='pointercancel') return;
+  if(d.mode==='draw'){ if(d.pts.length<6) return; const f=fit(d.pts);
+    if(!f){ say('That loop did not go around the sun. Circle it and lift.'); return; }
+    const full=bodies.filter(b=>b.mom>FALL).length>=MAXB, b=add(f.rp,f.ra,f.w,f.dir,d.pts.at(-1).th);
+    if(!full) say(b.e<.1?'A circle: it holds one note.':`A ${b.bars}-bar phrase, ${degree(b.a*(1-b.e))-degree(b.a*(1+b.e))} steps from low to high.`); }
+  else if(d.mode==='far'){ const b=d.b,k=sixteenth(); b.ph=Math.round(b.ph*8*b.bars)/(8*b.bars); b.turn=Math.floor(phaseAt(b,k)); say(`Reshaped: now ${b.bars} bar${b.bars>1?'s':''} around.`); }
+  else if(Math.abs(d.moved)>12) say(d.moved>0?'Pushed. It will last longer.':'Braked. It bends flat and fades sooner.');
+}
+T.addEventListener('pointerup',lift); T.addEventListener('pointercancel',lift);
+T.addEventListener('keydown',ev=>{ const n=+ev.code.replace(/^(Digit|Numpad)/,''); if(ev.metaKey||ev.ctrlKey||ev.altKey) return;
+  if(ev.key.toLowerCase()==='n'){ audio(); const rp=14+Math.random()*34; add(rp,rp+Math.random()*(RMAX-rp),Math.random()*TAU,Math.random()<.5?1:-1,Math.random()*TAU); say('A new orbit.'); }
+  else if(n>=1&&n<=5&&bodies[n-1]){ audio(); push(bodies[n-1],ev.shiftKey?-.12:.12); say(`Orbit ${n} ${ev.shiftKey?'braked':'pushed'}.`); } else return; ev.preventDefault(); });
+
+/* ---- the panel ---- */
+const SKIES={ /* near, far, direction of the near point, way round, start angle */
+  'Two orbits':[[22,84,2.6,1,5.6],[34,58,.6,-1,2]],
+  'Slow circles':[[84,86,0,1,1],[56,58,2,-1,4],[33,34,1,1,3]],
+  'Five bodies':[[16,40,.4,1,2],[20,70,2.2,-1,5],[40,52,4,1,1],[30,88,5.3,1,3],[74,88,1,-1,0]]};
+function load(n){ for(const b of bodies) if(live) drop(b.id); bodies=[]; stars=[]; lines=[]; fly=[]; due=[]; lineUp=[]; pairs.clear(); ended=false; chord=0; comet=null; nextComet=tick+16*12;
+  (SKIES[n]||[]).forEach((o,i)=>add(...o,1-i*.07)); }
+$('skies').insertAdjacentHTML('beforeend',[...Object.keys(SKIES),'Empty'].map((n,i)=>`<button id="sky${i}">${n}</button>`).join(''));
+$('skies').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return; audio(); load(b.textContent); say(b.textContent==='Empty'?'An empty sky. Draw a loop around the sun.':b.textContent+'. Draw over it, or tend what is there.'); });
+$('parts').insertAdjacentHTML('beforeend',[['sun','Sun bass'],['moons','Moons'],['comet','Comet'],['aligned','Alignments']].map(([i,n])=>`<button id="p-${i}" data-p="${i}" aria-pressed="true">${n}</button>`).join(''));
+$('parts').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return; const p=b.dataset.p; on[p]=!on[p]; b.setAttribute('aria-pressed',on[p]); if(p==='comet'&&!on.comet) comet=null; });
+$('lid').onclick=e=>{ const s=$('ds').classList.toggle('shut'); e.currentTarget.setAttribute('aria-pressed',s); e.currentTarget.textContent=s?'Open the lid':'Close the lid'; T.tabIndex=s?-1:0; audio(); say(s?'An eclipse. The music carries on in the dark.':'The lid is open.'); };
+let muted=false;
+$('mute').onclick=e=>{ muted=!muted; e.currentTarget.setAttribute('aria-pressed',muted); if(live) out.gain.setTargetAtTime(muted?0:.9,ctx.currentTime,.05); };
+function size(){ const d=devicePixelRatio||1, w=document.documentElement.clientWidth, h=innerHeight, side=w>=660?w-32-36-220:w-32; const s=clamp(Math.min((side-36)/256,(h-32-66)/384),1,4); document.documentElement.style.setProperty('--s',Math.max(1,d<2?Math.floor(s*4)/4:Math.floor(s*d)/d)); }
+addEventListener('resize',size); size();
+load('Two orbits'); setInterval(run,25); requestAnimationFrame(frame);
+window.apsis={get bodies(){return bodies},get stars(){return stars},get chord(){return chord},get ctx(){return ctx},get out(){return out},get live(){return live},at,sixteenth,fit,push,add,step,get tick(){return tick}};
+}
+</script></body></html>
