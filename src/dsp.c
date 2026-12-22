@@ -370,6 +370,8 @@ static void voice_run(voice_t *v, float *L, float *R, float *SL, float *SR, int 
 
 static float sendL[ORR_BLOCK], sendR[ORR_BLOCK];
 
+float *dsp_send(int c) { return c ? sendR : sendL; }
+
 void dsp_render(dsp_t *d, float *L, float *R, int n)
 {
     memset(sendL, 0, sizeof(float) * n);

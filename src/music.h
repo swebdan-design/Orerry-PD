@@ -14,6 +14,7 @@
 #define ORR_MUSIC_H
 
 #include "orr.h"
+#include "drums.h"
 #include "dsp.h"
 #include "harmony.h"
 
@@ -34,6 +35,7 @@ enum {
     P_FTYPE = P_GEN_X + ORR_GENS,     /* SYNTH, added later: filter type, release, */
     P_RELEASE, P_EXPR, P_FENV,        /* expression, filter envelope, LFO        */
     P_LFO_RATE, P_LFO_DEPTH,
+    P_DRUM_LVL, P_DRUM_SWING, P_DRUM_TUNE,   /* DRUMS */
     NPARAM
 };
 #define P_MIX_FIRST   P_LVL_LIVE
@@ -79,6 +81,8 @@ typedef struct {
     uint8_t gen_on[ORR_GENS], gen_dens[ORR_GENS];
     uint8_t glide_ms, osc_mix;      /* 0..200, 0..100 (saw %)          */
     uint8_t pond[POND_H][POND_W];   /* LILY_*                          */
+    uint8_t drums_on;
+    uint8_t drums[DR_COUNT][DR_STEPS];   /* 0 off, 1 on, 2 accent       */
     piece_ring_t ring[ORR_RINGS];
 } piece_t;
 
@@ -102,7 +106,10 @@ enum {
     CMD_STAGE_IN,   /* replace the piece with stage                      */
     CMD_CLEAR,      /* empty the piece                                   */
     CMD_PARAM,      /* a = P_..., b = value                              */
-    CMD_POND        /* a = column, b = row, c = LILY_*                   */
+    CMD_POND,       /* a = column, b = row, c = LILY_*                   */
+    CMD_DRUM,       /* a = drum, b = step, c = 0 off / 1 on / 2 accent   */
+    CMD_DRUMS_ON,   /* a = 0/1                                           */
+    CMD_DRUM_PRESET /* a = preset: replaces the steps                    */
 };
 
 typedef struct { uint8_t cmd; int16_t a, b, c; float f, g; } cmd_t;
@@ -133,6 +140,9 @@ typedef struct {
     uint8_t pond[POND_H][POND_W];
     uint8_t pond_flash[POND_H][POND_W];   /* frames left of a lily's glow */
     float   ripple_x[POND_RIPPLES], ripple_y[POND_RIPPLES], ripple_r[POND_RIPPLES];   /* r < 0: none */
+    uint8_t drums_on, drum_step;
+    uint8_t drums[DR_COUNT][DR_STEPS];
+    uint8_t drum_flash[DR_COUNT];
 } view_t;
 
 /* a note event for the screen's particles */

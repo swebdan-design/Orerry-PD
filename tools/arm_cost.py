@@ -22,7 +22,7 @@ CC = os.environ.get("ARM_CC", "arm-none-eabi-gcc")
 FLAGS = ("-mthumb -mcpu=cortex-m7 -mfloat-abi=hard -mfpu=fpv5-sp-d16 -D__FPU_USED=1 -O2 "
          "-falign-functions=16 -fomit-frame-pointer -mword-relocations -fno-common "
          "-ffunction-sections -fdata-sections -DTARGET_PLAYDATE=1 -DTARGET_EXTENSION=1").split()
-SRC = ["src/music.c", "src/dsp.c", "src/harmony.c", "src/scenes.c",
+SRC = ["src/music.c", "src/dsp.c", "src/drums.c", "src/harmony.c", "src/scenes.c",
        "corrosion/corrosion.c", "corrosion/pattern.c", "corrosion/names.c",
        "tests/arm/cost.c", "tests/arm/linux_shim.c"]
 

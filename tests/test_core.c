@@ -296,7 +296,7 @@ static void test_expansion(void)
     int gs = 10 + 4 + 4;                         /* header, date, key/scale/bpm/oct */
     memmove(buf + gs, buf + gs + 1, (size_t)(n - gs - 1)); n -= 1;
     memmove(buf + gs + 10, buf + gs + 18, (size_t)(n - gs - 18)); n -= 8;
-    int pond = 2 + POND_W * POND_H;              /* and the pond (version 3) */
+    int pond = 2 + POND_W * POND_H + 3 + DR_COUNT * DR_STEPS;   /* and the pond (3) and drums (4) */
     memmove(buf + gs + 12, buf + gs + 12 + pond, (size_t)(n - gs - 12 - pond)); n -= pond;
     buf[4] = 1; buf[5] = 0;
     uint32_t plen = (uint32_t)(n - 10 - 4);
@@ -331,6 +331,18 @@ static void test_expansion(void)
             drones++; if (d->v[i].ftype == 2 && d->v[i].mix == 0.0f) changed++;
         }
     }
+    /* DRUMS: on, a pattern plays, and it saves */
+    music_init(m, 81);
+    post(m, CMD_DRUMS_ON, 1, 0, 0, 0);
+    post(m, CMD_DRUM_PRESET, 3, 0, 0, 0);
+    post(m, CMD_PARAM, P_DRUM_SWING, 10, 0, 0);
+    int dpk = 0;
+    for (int f = 0; f < 60; f++) { frame(m); for (int i = 0; i < ORR_FRAME_SAMPLES; i++) if (abs(L[i]) > dpk) dpk = abs(L[i]); }
+    CHECK(dpk > 3000 && dpk < 32767, "DRUMS play, inside full scale (peak %d)", dpk);
+    CHECK(music_view(m)->drums[DR_KICK][3] == 1, "a preset loads");
+    memset(&a, 0, sizeof a); a.drums_on = 1; a.drums[DR_CLAP][5] = 2;
+    n = save_write(&a, 1, buf, sizeof buf);
+    CHECK(save_read(&b, NULL, buf, n) && b.drums_on && b.drums[DR_CLAP][5] == 2, "drums save and load");
     CHECK(drones > 0 && changed == drones, "SYNTH changes a sounding ring (%d of %d)", changed, drones);
 }
 

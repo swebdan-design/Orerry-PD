@@ -25,7 +25,7 @@ endif
 HOSTCC ?= cc
 HOSTFLAGS = -std=c99 -O2 -Wall -Wextra -Wno-unused-parameter -Isrc -Icorrosion
 
-CORE_SRC = src/harmony.c src/dsp.c src/music.c src/scenes.c src/save.c
+CORE_SRC = src/harmony.c src/dsp.c src/drums.c src/music.c src/scenes.c src/save.c
 UI_SRC   = src/gfx.c src/font.c src/ui.c
 CORR_SRC = corrosion/corrosion.c corrosion/pattern.c corrosion/names.c
 

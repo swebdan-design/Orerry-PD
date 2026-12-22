@@ -208,7 +208,7 @@ static int tour(const char *dir)
     {
         static const char *const nm[ORR_GENS] = { "mote", "orbit", "drift", "echo", "chime", "root", "rain", "silt", "swell" };
         ui_menu(2, VIEW_TANK); step(0, 0, 0);
-        for (int i = 0; i < ORR_GENS; i++) tap(BTN_UP);            /* back to MOTE */
+        for (int i = 0; i < ORR_GENS + 1; i++) tap(BTN_UP);        /* round the ten rows, back where it was */
         for (int g = 0; g < ORR_GENS; g++) {
             tap(BTN_A); tap(BTN_RIGHT); tap(BTN_DOWN);
             for (int k = 0; k < 10; k++) tap(BTN_LEFT);
@@ -220,6 +220,14 @@ static int tour(const char *dir)
             tap(BTN_B); tap(BTN_DOWN);
         }
         snap(dir, "19_tank_all_on");
+        /* DRUMS: on, BROKEN, an edit */
+        ui_tour_tank(ORR_GENS); step(0, 0, 0);
+        tap(BTN_A); tap(BTN_RIGHT);
+        for (int k = 0; k < 4; k++) tap(BTN_DOWN);
+        for (int k = 0; k < 3; k++) tap(BTN_RIGHT);
+        tap(BTN_A); tap(BTN_DOWN); tap(BTN_A); tap(BTN_RIGHT); tap(BTN_DOWN); tap(BTN_A);
+        idle(70, 0);
+        snap(dir, "21_drums");
     }
     /* SYNTH and MIXER */
     ui_menu(2, VIEW_SYNTH); step(0, 0, 0); tap(BTN_DOWN); tap(BTN_DOWN); tap(BTN_RIGHT);

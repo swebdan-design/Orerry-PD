@@ -90,6 +90,23 @@ The page has a seventh row, **POND**: A (or Right) on it starts placing lilies. 
 
 ON and DENSITY belong to the piece (saved in slots); the other four are sound settings, saved with the settings. At their defaults every generator plays exactly as before, so the album scenes are unchanged unless you change them.
 
+## DRUMS
+
+The tenth TANK row: a little 808-style step sequencer, one bar of sixteen steps, in time with everything else. In TANK, Left/Right switch it off and on; A opens its page.
+
+The top of the page is the grid: six drums (KICK, SNARE, CLAP, HAT, OPEN, TOM) by sixteen steps, with the playhead moving across. Below:
+
+| Row | What it does |
+|-----|--------------|
+| ON | A switches the drums on or off |
+| LEVEL | their volume, 0–10, 7 = as designed |
+| SWING | the off-beat sixteenths play late, up to a third of a sixteenth |
+| TUNE | all the drums up or down, ±half an octave |
+| PATTERN | Left/Right pick one of EMPTY, PULSE, DRIFT, BROKEN, HALF TIME, SPARSE; A loads it (it replaces your steps) |
+| STEPS | A edits the grid: the D-pad moves, A or the crank sets a step off, on or accented, B finishes |
+
+The steps and ON are saved with the piece (new pieces start with PULSE, drums off); LEVEL, SWING and TUNE with the settings. HAT cuts OPEN off, as on the 808. The album scenes have no drums.
+
 ## SYNTH
 
 The sound of the live voice and every ring. Changes apply at once, to rings already playing too, so you can record and then reshape the sound. Up/Down picks a row; Left/Right, A or the crank change it (one turn of the crank covers a row's whole range). Saved with the settings, not in pieces.

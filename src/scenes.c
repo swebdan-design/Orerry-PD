@@ -139,6 +139,7 @@ void scene_to_piece(const scene_t *s, piece_t *p)
 {
     memset(p, 0, sizeof *p);
     memcpy(p->pond, pond_garden, sizeof p->pond);
+    memcpy(p->drums, drum_presets[1], sizeof p->drums);
     p->key = s->key; p->scale = s->scale; p->bpm = s->bpm;
     int fpb = 7200 / s->bpm;
     for (int r = 0; r < s->nrings && r < ORR_RINGS; r++) {

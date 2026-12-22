@@ -12,7 +12,7 @@
 
 const char *const ui_view_names[VIEW_COUNT] = { "Play", "Tank", "Synth", "Mixer", "Album", "Slots", "Settings" };
 
-enum { S_BOOT, S_TITLE, S_INTRO, S_PLAY, S_TANK, S_ALBUM, S_SLOTS, S_SETTINGS, S_ABOUT, S_SYNTH, S_MIXER, S_GEN };
+enum { S_BOOT, S_TITLE, S_INTRO, S_PLAY, S_TANK, S_ALBUM, S_SLOTS, S_SETTINGS, S_ABOUT, S_SYNTH, S_MIXER, S_GEN, S_DRUMS };
 
 #define HOLD_F   15     /* 500 ms */
 #define SHORT_F  12     /* 400 ms */
@@ -49,6 +49,7 @@ static struct {
     int tank_sel, album_sel, slot_sel, slot_menu, slot_choice, set_sel;
     int synth_sel, mix_sel, mix_top, gen_sel;
     int pond_edit, pond_x, pond_y;   /* SILT: placing lilies */
+    int drum_sel, drum_edit, drum_x, drum_y, drum_preset;
     float crank_menu;
     int pending_save;          /* slot + 1 while waiting for the stage   */
     slot_meta_t slot[4];
@@ -92,7 +93,7 @@ static void settings_defaults(settings_t *s)
 
 static void settings_save(void)
 {
-    uint8_t b[4 + sizeof(settings_t)] = { 'O', 'R', 'S', '4' };
+    uint8_t b[4 + sizeof(settings_t)] = { 'O', 'R', 'S', '5' };
     memcpy(b + 4, &U.set, sizeof U.set);
     U.P->file_write("settings.bin", b, 4 + (int)sizeof U.set);
 }
@@ -102,7 +103,8 @@ static void settings_load(void)
     uint8_t b[8 + sizeof(settings_t)];
     settings_defaults(&U.set);
     int n = U.P->file_read("settings.bin", b, sizeof b);
-    if (n == 4 + (int)sizeof U.set && memcmp(b, "ORS4", 4) == 0) memcpy(&U.set, b + 4, sizeof U.set);
+    if (n == 4 + (int)sizeof U.set && memcmp(b, "ORS5", 4) == 0) memcpy(&U.set, b + 4, sizeof U.set);
+    else if (n == 4 + 6 + P_DRUM_LVL && memcmp(b, "ORS4", 4) == 0) memcpy(&U.set, b + 4, (size_t)(6 + P_DRUM_LVL));   /* before DRUMS */
     else if (n == 4 + 6 + P_FTYPE && memcmp(b, "ORS3", 4) == 0) memcpy(&U.set, b + 4, (size_t)(6 + P_FTYPE));   /* before the new SYNTH rows */
     else if (n == 4 + 6 + P_GEN_REG && memcmp(b, "ORS2", 4) == 0) memcpy(&U.set, b + 4, (size_t)(6 + P_GEN_REG));   /* before the generator pages */
     else if (n == 12 && memcmp(b, "ORS1", 4) == 0) {
@@ -483,12 +485,21 @@ static void glyph_gen(int g, int x, int y)
     }
 }
 
+#define TANK_ROWS (ORR_GENS + 1)          /* the generators, then DRUMS */
 static void tank_input(const ui_input_t *in)
 {
     const view_t *v = music_view(U.M);
+    post(CMD_INPUT, 0, U.octave, 0, 0, 0);
     if (in->pushed & BTN_B) { go(S_PLAY); return; }
-    if (in->pushed & BTN_UP) U.tank_sel = (U.tank_sel + ORR_GENS - 1) % ORR_GENS;
-    if (in->pushed & BTN_DOWN) U.tank_sel = (U.tank_sel + 1) % ORR_GENS;
+    if (in->pushed & BTN_UP) U.tank_sel = (U.tank_sel + TANK_ROWS - 1) % TANK_ROWS;
+    if (in->pushed & BTN_DOWN) U.tank_sel = (U.tank_sel + 1) % TANK_ROWS;
+    if (U.tank_sel == ORR_GENS) {                 /* DRUMS */
+        if (in->pushed & BTN_A) { U.drum_sel = 0; U.drum_edit = 0; go(S_DRUMS); return; }
+        if (in->pushed & BTN_LEFT) post(CMD_DRUMS_ON, 0, 0, 0, 0, 0);
+        if (in->pushed & BTN_RIGHT) post(CMD_DRUMS_ON, 1, 0, 0, 0, 0);
+        U.crank_menu = 0;
+        return;
+    }
     if (in->pushed & BTN_A) { memset(gp, 0, sizeof gp); U.gen_sel = 0; U.pond_edit = 0; go(S_GEN); return; }   /* its page */
     if (in->pushed & BTN_LEFT) post(CMD_GEN_ON, U.tank_sel, 0, 0, 0, 0);
     if (in->pushed & BTN_RIGHT) post(CMD_GEN_ON, U.tank_sel, 1, 0, 0, 0);
@@ -497,25 +508,37 @@ static void tank_input(const ui_input_t *in)
     while (U.crank_menu >= 36.0f) { U.crank_menu -= 36.0f; if (d < 10) d++; }   /* one turn, 0 to 10 */
     while (U.crank_menu <= -36.0f) { U.crank_menu += 36.0f; if (d > 0) d--; }
     if (d != v->gen_dens[U.tank_sel]) post(CMD_GEN_DENS, U.tank_sel, d, 0, 0, 0);
-    post(CMD_INPUT, 0, U.octave, 0, 0, 0);
 }
 
 static void tank_draw(void)
 {
     const view_t *v = music_view(U.M);
     title_bar("TANK", "A OPENS  < > OFF/ON", "B BACK");
-    for (int g = 0; g < ORR_GENS; g++) {
-        int y = 18 + g * 24;
-        if (g == U.tank_sel) gfx_frame(10, y, 380, 23, C_LIGHT);
-        glyph_gen(g, 18, y + 4);
-        gfx_text(44, y + 4, F_MAIN, 1, C_LIGHT, gen_names[g]);
-        gfx_text(44, y + 14, F_SMALL, 1, C_LIGHT, gen_desc[g]);
+    for (int g = 0; g < TANK_ROWS; g++) {
+        int y = 17 + g * 22;
+        if (g == U.tank_sel) gfx_frame(10, y, 380, 21, C_LIGHT);
+        if (g == ORR_GENS) {
+            for (int i = 0; i < 4; i++) gfx_fill(18 + i * 4, y + 6 + (i & 1) * 4, 3, 3, C_LIGHT);   /* steps */
+            gfx_text(44, y + 3, F_MAIN, 1, C_LIGHT, "DRUMS");
+            gfx_text(44, y + 13, F_SMALL, 1, C_LIGHT, "A LITTLE 808-STYLE STEP SEQUENCER");
+            for (int i = 0; i < 16; i++) {
+                int x = 238 + i * 6, on = v->drums[DR_KICK][i] || v->drums[DR_SNARE][i] || v->drums[DR_CLAP][i];
+                if (v->drums_on && i == v->drum_step) gfx_fill(x, y + 4, 5, 13, C_LIGHT);
+                else if (on) gfx_fill(x + 1, y + 8, 3, 5, C_LIGHT);
+                else gfx_pixel(x + 2, y + 10, C_LIGHT);
+            }
+            gfx_text_r(380, y + 7, F_MAIN, 1, C_LIGHT, v->drums_on ? "ON" : "OFF");
+            continue;
+        }
+        glyph_gen(g, 18, y + 3);
+        gfx_text(44, y + 3, F_MAIN, 1, C_LIGHT, gen_names[g]);
+        gfx_text(44, y + 13, F_SMALL, 1, C_LIGHT, gen_desc[g]);
         for (int b = 0; b < 10; b++) {
             int x = 238 + b * 10;
-            gfx_frame(x, y + 5, 8, 13, C_LIGHT);
-            if (v->gen_on[g] && b < v->gen_dens[g]) gfx_fill(x + 2, y + 7, 4, 9, C_LIGHT);
+            gfx_frame(x, y + 4, 8, 13, C_LIGHT);
+            if (v->gen_on[g] && b < v->gen_dens[g]) gfx_fill(x + 2, y + 6, 4, 9, C_LIGHT);
         }
-        gfx_text_r(380, y + 8, F_MAIN, 1, C_LIGHT, v->gen_on[g] ? "ON" : "OFF");
+        gfx_text_r(380, y + 7, F_MAIN, 1, C_LIGHT, v->gen_on[g] ? "ON" : "OFF");
     }
 }
 
@@ -1076,6 +1099,112 @@ static void gen_draw(void)
     else gfx_text_c(200, 230, F_SMALL, 1, C_LIGHT, U.gen_sel == 5 ? gen_own_help[g] : rowhelp[U.gen_sel]);
 }
 
+/* ---- DRUMS: the tenth TANK row, a 16-step grid -------------------------------------- */
+#define DRUM_ROWS 6
+static const char *const drum_short[DR_COUNT] = { "KICK", "SNARE", "CLAP", "HAT", "OPEN", "TOM" };
+
+static void drums_grid_draw(void)
+{
+    const view_t *v = music_view(U.M);
+    const int x0 = 50, cw = 21, y0 = 19, ch = 15;
+    if (v->drums_on) gfx_dither(x0 + v->drum_step * cw, y0, cw - 1, ch * DR_COUNT, 0.25f);   /* the playhead */
+    for (int d = 0; d < DR_COUNT; d++) {
+        int y = y0 + d * ch;
+        gfx_text(6, y + 4, F_SMALL, 1, C_LIGHT, drum_short[d]);
+        if (v->drum_flash[d]) gfx_fill(40, y + 4, 4, 6, C_LIGHT);
+        for (int i = 0; i < DR_STEPS; i++) {
+            int x = x0 + i * cw;
+            int st = v->drums[d][i];
+            if (st == 2) gfx_fill(x + 3, y + 3, cw - 7, ch - 6, C_LIGHT);
+            else if (st == 1) { gfx_frame(x + 3, y + 3, cw - 7, ch - 6, C_LIGHT); gfx_fill(x + 6, y + 6, cw - 13, ch - 12, C_LIGHT); }
+            else gfx_pixel(x + cw / 2 - 1, y + ch / 2, C_LIGHT);
+        }
+    }
+    for (int b = 1; b < 4; b++) gfx_vline(x0 + b * 4 * cw - 1, y0, ch * DR_COUNT, C_LIGHT);   /* beats */
+    if (U.drum_edit && (U.frame / 6) % 4) gfx_frame(x0 + U.drum_x * cw + 1, y0 + U.drum_y * ch + 1, cw - 3, ch - 2, C_LIGHT);
+    gfx_hline(0, y0 + ch * DR_COUNT + 2, GFX_W, C_LIGHT);
+}
+
+static void drums_input(const ui_input_t *in)
+{
+    const view_t *v = music_view(U.M);
+    post(CMD_INPUT, 0, U.octave, 0, 0, 0);
+    if (U.drum_edit) {
+        if (in->pushed & BTN_B) { U.drum_edit = 0; return; }
+        if (in->pushed & BTN_LEFT) U.drum_x = (U.drum_x + DR_STEPS - 1) % DR_STEPS;
+        if (in->pushed & BTN_RIGHT) U.drum_x = (U.drum_x + 1) % DR_STEPS;
+        if (in->pushed & BTN_UP) U.drum_y = (U.drum_y + DR_COUNT - 1) % DR_COUNT;
+        if (in->pushed & BTN_DOWN) U.drum_y = (U.drum_y + 1) % DR_COUNT;
+        int st = v->drums[U.drum_y][U.drum_x], ns = st;
+        if (in->pushed & BTN_A) ns = (st + 1) % 3;
+        U.crank_menu += in->crank;
+        while (U.crank_menu >= 36.0f) { U.crank_menu -= 36.0f; ns = (ns + 1) % 3; }
+        while (U.crank_menu <= -36.0f) { U.crank_menu += 36.0f; ns = (ns + 2) % 3; }
+        if (ns != st) post(CMD_DRUM, U.drum_y, U.drum_x, ns, 0, 0);
+        return;
+    }
+    if (in->pushed & BTN_B) { go(S_TANK); return; }
+    if (in->pushed & BTN_UP) U.drum_sel = (U.drum_sel + DRUM_ROWS - 1) % DRUM_ROWS;
+    if (in->pushed & BTN_DOWN) U.drum_sel = (U.drum_sel + 1) % DRUM_ROWS;
+    int d = 0;
+    if (in->pushed & BTN_LEFT) d = -1;
+    if (in->pushed & BTN_RIGHT) d = 1;
+    U.crank_menu += in->crank;
+    float step = U.drum_sel == 4 ? 60.0f : 36.0f;
+    while (U.crank_menu >= step) { U.crank_menu -= step; d++; }
+    while (U.crank_menu <= -step) { U.crank_menu += step; d--; }
+    switch (U.drum_sel) {
+    case 0: if ((in->pushed & BTN_A) || d) post(CMD_DRUMS_ON, d ? d > 0 : !v->drums_on, 0, 0, 0, 0); break;
+    case 1: case 2: case 3: {
+        int p = P_DRUM_LVL + U.drum_sel - 1;
+        if (d) param_change(p, d);
+        if (in->pushed & BTN_A) param_change(p, U.set.param[p] >= param_max[p] ? -param_max[p] : 1);
+        break;
+    }
+    case 4:
+        if (d) U.drum_preset = (U.drum_preset + DR_PRESETS + (d > 0 ? 1 : -1)) % DR_PRESETS;
+        if (in->pushed & BTN_A) { post(CMD_DRUM_PRESET, U.drum_preset, 0, 0, 0, 0); toast("PATTERN LOADED"); }
+        break;
+    case 5:
+        if (in->pushed & (BTN_A | BTN_RIGHT)) { U.drum_edit = 1; U.crank_menu = 0; }
+        break;
+    }
+}
+
+static void drums_draw(void)
+{
+    const view_t *v = music_view(U.M);
+    title_bar("< TANK", "DRUMS", "B BACK");
+    drums_grid_draw();
+    static const char *const rown[DRUM_ROWS] = { "ON", "LEVEL", "SWING", "TUNE", "PATTERN", "STEPS" };
+    static const char *const rowh[DRUM_ROWS] = { "A SWITCHES THE DRUMS ON OR OFF", "THEIR VOLUME; 7 IS AS DESIGNED",
+        "THE OFF-BEAT SIXTEENTHS PLAY LATE", "ALL THE DRUMS UP OR DOWN, 5 AS DESIGNED",
+        "PICK ONE, A LOADS IT (REPLACES THE STEPS)", "EDIT THE GRID" };
+    for (int r = 0; r < DRUM_ROWS; r++) {
+        int y = 114 + r * 17;
+        int s = r == U.drum_sel && !U.drum_edit, c = s ? C_DARK : C_LIGHT;
+        if (s) gfx_fill(10, y, 380, 16, C_LIGHT);
+        gfx_text(20, y + 4, F_MAIN, 1, c, rown[r]);
+        char t[32] = "";
+        if (r == 0) snprintf(t, sizeof t, "%s", v->drums_on ? "ON" : "OFF");
+        else if (r <= 3) {
+            int p = P_DRUM_LVL + r - 1, val = U.set.param[p];
+            gfx_frame(150, y + 4, 120, 8, c);
+            gfx_fill(152, y + 6, 116 * val / param_max[p], 4, c);
+            snprintf(t, sizeof t, "%d", val);
+        } else if (r == 4) snprintf(t, sizeof t, "< %s >", drum_preset_names[U.drum_preset]);
+        else snprintf(t, sizeof t, "A EDIT");
+        gfx_text_r(380, y + 4, F_MAIN, 1, c, t);
+    }
+    static const char *const stn[3] = { "OFF", "ON", "ACCENT" };
+    char h[64];
+    if (U.drum_edit) {
+        snprintf(h, sizeof h, "%s STEP %d: %s   A/CRANK CHANGE  B DONE", drum_names[U.drum_y], U.drum_x + 1,
+                 stn[v->drums[U.drum_y][U.drum_x] % 3]);
+        gfx_text_c(200, 222 + 9, F_SMALL, 1, C_LIGHT, h);
+    } else gfx_text_c(200, 231, F_SMALL, 1, C_LIGHT, rowh[U.drum_sel]);
+}
+
 /* ---- SETTINGS / ABOUT ------------------------------------------------------------------ */
 #define NSET 6
 #define SET_ABOUT 5
@@ -1219,6 +1348,7 @@ void ui_init(const ui_platform_t *p, uint8_t *fbp, uint32_t seed)
     go(S_BOOT);
 }
 
+void ui_tour_tank(int row) { U.tank_sel = row; go(S_TANK); }
 int ui_skip_boot(void) { if (U.screen == S_BOOT) go(S_TITLE); return 1; }
 
 void ui_menu(int item, int value)
@@ -1239,7 +1369,7 @@ void ui_menu(int item, int value)
 int ui_menu_sync(int *key, int *scale, int *view)
 {
     const view_t *v = music_view(U.M);
-    int vv = (U.screen == S_TANK || U.screen == S_GEN) ? VIEW_TANK : U.screen == S_ALBUM ? VIEW_ALBUM :
+    int vv = (U.screen == S_TANK || U.screen == S_GEN || U.screen == S_DRUMS) ? VIEW_TANK : U.screen == S_ALBUM ? VIEW_ALBUM :
              U.screen == S_SYNTH ? VIEW_SYNTH : U.screen == S_MIXER ? VIEW_MIXER :
              U.screen == S_SLOTS ? VIEW_SLOTS : (U.screen == S_SETTINGS || U.screen == S_ABOUT) ? VIEW_SETTINGS : VIEW_PLAY;
     int ch = v->key != U.menu_key || v->scale != U.menu_scale || vv != U.menu_view;
@@ -1318,6 +1448,7 @@ void ui_frame(const ui_input_t *in)
         break;
     case S_TANK: tank_input(in); if (U.screen == S_TANK) tank_draw(); break;
     case S_GEN: gen_input(in); if (U.screen == S_GEN) gen_draw(); break;
+    case S_DRUMS: drums_input(in); if (U.screen == S_DRUMS) drums_draw(); break;
     case S_ALBUM: album_input(in); if (U.screen == S_ALBUM) album_draw(in); break;
     case S_SLOTS: slots_input(in); if (U.screen == S_SLOTS) slots_draw(); break;
     case S_SETTINGS: settings_input(in); if (U.screen == S_SETTINGS) settings_draw(); break;

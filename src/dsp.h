@@ -76,6 +76,7 @@ int      dsp_active(const dsp_t *d);
 int      dsp_active_gen(const dsp_t *d);
 
 /* start a one-shot generator note */
+float   *dsp_send(int c);                   /* the reverb send of the block being rendered */
 voice_t *dsp_note(dsp_t *d, int type, float hz, float vel, float pan, int gen_id);
 
 /* render n samples (n <= ORR_BLOCK * k) into float stereo buffers (added) */

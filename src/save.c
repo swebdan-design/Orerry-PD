@@ -37,6 +37,8 @@ int save_write(const piece_t *p, uint32_t date, uint8_t *buf, int cap)
     w8(&w, p->glide_ms); w8(&w, p->osc_mix);
     w8(&w, POND_W); w8(&w, POND_H);
     for (int y = 0; y < POND_H; y++) for (int x = 0; x < POND_W; x++) w8(&w, p->pond[y][x]);
+    w8(&w, p->drums_on); w8(&w, DR_COUNT); w8(&w, DR_STEPS);
+    for (int d = 0; d < DR_COUNT; d++) for (int i = 0; i < DR_STEPS; i++) w8(&w, p->drums[d][i]);
     for (int i = 0; i < ORR_RINGS; i++) {
         const piece_ring_t *r = &p->ring[i];
         int used = r->used && r->nframes > 0 && r->nframes <= ORR_MAX_RING_FRAMES;
@@ -92,6 +94,15 @@ int save_read(piece_t *p, uint32_t *date, const uint8_t *buf, int len)
         for (int y = 0; y < ph; y++) for (int x = 0; x < pw; x++) {
             int t = r8(&r);
             if (y < POND_H && x < POND_W) p->pond[y][x] = (uint8_t)(t < LILY_TYPES ? t : 0);
+        }
+    }
+    memcpy(p->drums, drum_presets[1], sizeof p->drums);   /* older pieces: drums off, PULSE ready */
+    if (ver >= 4) {
+        p->drums_on = (uint8_t)(r8(&r) != 0);
+        int nd = r8(&r), ns = r8(&r);
+        for (int d = 0; d < nd; d++) for (int i = 0; i < ns; i++) {
+            int t = r8(&r);
+            if (d < DR_COUNT && i < DR_STEPS) p->drums[d][i] = (uint8_t)(t <= 2 ? t : 0);
         }
     }
     for (int i = 0; i < ORR_RINGS; i++) {

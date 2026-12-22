@@ -15,14 +15,16 @@ const uint8_t param_max[NPARAM]     = { 10, 10, 10, 10, 10, 10, 10, 20,
     4, 4, 4, 4, 4, 4, 4, 4, 4,                       /* register, per generator */
     10, 10, 10, 10, 10, 10, 10, 10, 10,              /* note length */
     10, 3, 10, 10, 7, 4, 10, 10, 3,                  /* own: WANDER PATTERN ACID WAIT PULSES PATTERN GUSTS SPEED VOICES */
-    2, 10, 10, 10, 10, 10 };                         /* FILTER RELEASE EXPRESSION ENVELOPE LFO RATE LFO DEPTH */
+    2, 10, 10, 10, 10, 10,                           /* FILTER RELEASE EXPRESSION ENVELOPE LFO RATE LFO DEPTH */
+    10, 10, 10 };                                    /* DRUMS: level, swing, tune */
 const uint8_t param_default[NPARAM] = { 7, 2, 0, 4, 5, 0, 0, 0,
     7, 7,  7, 7, 7, 7, 7, 7, 7, 7, 7,
     5, 6, 5, 2, 5, 3, 10, 0,
     2, 2, 2, 2, 2, 2, 2, 2, 2,
     5, 5, 5, 5, 5, 5, 5, 5, 5,
     0, 0, 5, 5, 0, 0, 5, 5, 0,
-    0, 0, 10, 0, 3, 0 };
+    0, 0, 10, 0, 3, 0,
+    7, 0, 5 };
 const uint8_t synth_rows[SYNTH_ROWS] = {
     P_WAVE, P_DETUNE, P_SUB, P_ATTACK, P_RELEASE, P_GLIDE, P_VIBRATO,
     P_FTYPE, P_BRIGHT, P_RES, P_EXPR, P_FENV, P_LFO_RATE, P_LFO_DEPTH };
@@ -104,6 +106,9 @@ struct music {
     /* SYNTH */
     float detune_ratio, sub_lvl, res, bright, attack_s, vib, fb_base;
     float release_s, expr, fenv_amt, lfo_hz, lfo_oct, lfo_ph;
+    float drum_lvl, drum_swing, drum_rate;
+    int   drums_on, drum_step;
+    uint8_t drums[DR_COUNT][DR_STEPS], drum_flash[DR_COUNT];
     int   ftype;
     /* echo */
     echo_note_t ph[16];
@@ -834,6 +839,7 @@ static void scene_load(music_t *m, int idx)
     if (idx < 0 || idx >= ORR_SCENES) return;
     const scene_t *s = &orr_scenes[idx];
     for (int i = 0; i < ORR_RINGS; i++) ring_clear(m, i);
+    m->drums_on = 0;                                /* the album has no drums */
     m->key = s->key; m->scale = s->scale; m->bpm = s->bpm;
     m->dsp.dly_time_s = m->dly_beats * 60.0f / (float)m->bpm;
     static piece_t sp;                       /* not the stage: the update loop may own it */
@@ -893,6 +899,8 @@ static void stage_out(music_t *m)
     p->glide_ms = (uint8_t)(m->glide_s * 1000.0f + 0.5f);
     p->osc_mix = (uint8_t)(m->osc_mix * 100.0f + 0.5f);
     memcpy(p->pond, m->pond, sizeof p->pond);
+    p->drums_on = (uint8_t)m->drums_on;
+    memcpy(p->drums, m->drums, sizeof p->drums);
     for (int i = 0; i < ORR_RINGS; i++) {
         ring_t *r = &m->ring[i];
         piece_ring_t *pr = &p->ring[i];
@@ -917,6 +925,8 @@ static void stage_in(music_t *m)
     memcpy(m->gen_on, p->gen_on, ORR_GENS);
     memcpy(m->gen_dens, p->gen_dens, ORR_GENS);
     memcpy(m->pond, p->pond, sizeof m->pond);
+    m->drums_on = p->drums_on;
+    memcpy(m->drums, p->drums, sizeof m->drums);
     m->dsp.dly_time_s = m->dly_beats * 60.0f / (float)m->bpm;
     for (int i = 0; i < ORR_RINGS; i++) {
         piece_ring_t *pr = &p->ring[i];
@@ -961,6 +971,9 @@ static void param_set(music_t *m, int id, int val)
     case P_TONE: d->tone = v >= 10.0f ? 1.0f : 1.0f - expf(-ORR_TAU * 700.0f * powf(16.0f, v / 10.0f) / ORR_SR); break;
     case P_DRIVE: d->drive = v * 0.1f; break;
     case P_FTYPE: m->ftype = (int)v; break;
+    case P_DRUM_LVL: m->drum_lvl = v / 7.0f; break;
+    case P_DRUM_SWING: m->drum_swing = v * 0.033f; break;               /* up to a third of a sixteenth */
+    case P_DRUM_TUNE: m->drum_rate = powf(2.0f, (v - 5.0f) / 10.0f); break;   /* +-half an octave */
     case P_RELEASE: m->release_s = 0.06f + v * v * 0.03f; break;          /* 60 ms .. 3 s */
     case P_EXPR: m->expr = v * 0.1f; break;
     case P_FENV: m->fenv_amt = v * 0.1f; break;
@@ -978,6 +991,16 @@ static void param_set(music_t *m, int id, int val)
 /* ---- commands ------------------------------------------------------------------------ */
 static void do_cmd(music_t *m, const cmd_t *c)
 {
+    if (c->cmd == CMD_DRUM) {
+        if (c->a >= 0 && c->a < DR_COUNT && c->b >= 0 && c->b < DR_STEPS && c->c >= 0 && c->c <= 2)
+            m->drums[c->a][c->b] = (uint8_t)c->c;
+        return;
+    }
+    if (c->cmd == CMD_DRUMS_ON) { m->drums_on = c->a != 0; return; }
+    if (c->cmd == CMD_DRUM_PRESET) {
+        if (c->a >= 0 && c->a < DR_PRESETS) memcpy(m->drums, drum_presets[c->a], sizeof m->drums);
+        return;
+    }
     if (c->cmd == CMD_POND) {
         if (c->a >= 0 && c->a < POND_W && c->b >= 0 && c->b < POND_H && c->c >= 0 && c->c < LILY_TYPES &&
             !(c->b == STONE_R && (c->a == STONE_A_C || c->a == STONE_B_C)))
@@ -1112,6 +1135,9 @@ static void control_frame(music_t *m)
     v->album = (uint8_t)m->album;
     memcpy(v->pond, m->pond, sizeof v->pond);
     memcpy(v->pond_flash, m->pond_flash, sizeof v->pond_flash);
+    v->drums_on = (uint8_t)m->drums_on; v->drum_step = (uint8_t)m->drum_step;
+    memcpy(v->drums, m->drums, sizeof v->drums);
+    for (int d = 0; d < DR_COUNT; d++) { if (m->drum_flash[d]) m->drum_flash[d]--; v->drum_flash[d] = m->drum_flash[d]; }
     for (int i = 0; i < POND_RIPPLES; i++) { v->ripple_x[i] = m->rip_x[i]; v->ripple_y[i] = m->rip_y[i]; v->ripple_r[i] = m->rip_r[i]; }
     m->drift_level *= 0.9f;
     v->drift_level = m->drift_level;
@@ -1130,6 +1156,17 @@ static void sixteenth(music_t *m)
     gen_root(m);
     gen_swell(m);
     silt_sixteenth(m);
+    /* DRUMS: one step a sixteenth; the off-beat sixteenths late by SWING */
+    m->drum_step = (int)(m->tick16 % DR_STEPS);
+    if (m->drums_on && m->end_fade > 0.0f) {
+        int delay = (m->drum_step & 1) ? (int)(m->drum_swing * (float)ORR_SR * 60.0f / ((float)m->bpm * 4.0f)) : 0;
+        for (int d = 0; d < DR_COUNT; d++) {
+            int st = m->drums[d][m->drum_step];
+            if (!st) continue;
+            drums_hit(d, (st == 2 ? 1.0f : 0.6f) * m->end_fade, m->drum_rate, delay);
+            m->drum_flash[d] = 6;
+        }
+    }
     m->tick16++;
 }
 
@@ -1153,6 +1190,8 @@ void music_init(music_t *m, uint32_t seed)
     m->gen_on[GEN_ECHO] = 1;  m->gen_dens[GEN_ECHO] = 5;
     memcpy(m->pond, pond_garden, sizeof m->pond);
     for (int i = 0; i < POND_RIPPLES; i++) m->rip_r[i] = -1.0f;
+    drums_init(); drums_reset();
+    memcpy(m->drums, drum_presets[1], sizeof m->drums);      /* PULSE, ready when DRUMS goes on */
     m->live.deg = -1;
     m->note_deg = 0;
     m->live_layer = 0;
@@ -1188,6 +1227,7 @@ static void engine_render(music_t *m, int16_t *L, int16_t *R, int n)
         memset(bufL, 0, sizeof(float) * (size_t)len);
         memset(bufR, 0, sizeof(float) * (size_t)len);
         dsp_render(&m->dsp, bufL, bufR, len);
+        drums_render(bufL, bufR, dsp_send(0), dsp_send(1), len, m->drum_lvl);
         dsp_master(&m->dsp, bufL, bufR, L + done, R + done, len);
         done += len;
         m->frame_left -= len;
