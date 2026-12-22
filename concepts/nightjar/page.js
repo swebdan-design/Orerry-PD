@@ -4,15 +4,19 @@
   const buf = document.createElement('canvas');
   const show = (c, s) => { if (buf.width !== s.w || buf.height !== s.h) { buf.width = s.w; buf.height = s.h; } buf.getContext('2d').putImageData(new ImageData(s.px, s.w, s.h), 0, 0); if (c.width !== s.w * 4) { c.width = s.w * 4; c.height = s.h * 4; } const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(buf, 0, 0, c.width, c.height); };
   const opts = () => ({ height: 1, density: .92, fog: .25, rain: .35 });
-  const g = { mode: 'fly', sel: 0, night: 6, o: opts(), x: 0, z: 560, y: 100, yaw: 0, pitch: 0, roll: 0, speed: 40, throttle: .4, way: null, auto: true, t: 0, cam: 0, bend: 0, swell: 0, crank: 0, touch: false, street: false, altT: 100, idle: 0, cd: 27, M: .2, mute: Sound.mute };
+  const g = { mode: 'fly', sel: 0, night: 6, o: opts(), x: 0, z: 560, y: 100, yaw: 0, pitch: 0, roll: 0, speed: 40, throttle: .4, way: null, auto: true, t: 0, cam: 0, bend: 0, swell: 0, crank: 0, touch: false, street: false, altT: 100, idle: 0, cd: 27, M: .2, mute: Sound.mute, p: null, mix: 0, jet: { state: 'fly', x: 0, y: 0, z: 0, yaw: 0, roll: 0, pitch: 0 } };
   const top = DS.screen(), bot = DS.screen(), pds = DS.screen(400, 240); pds.mono = true; const keys = new Set();
 
   const lowness = y => clamp((55 - y) / 40, 0, 1);
   const inside = (x, y, z, r) => { const cx = Math.floor(x / AVE), cz = Math.floor(z / ST); for (let j = -1; j < 2; j++) for (const b of DS.lots(cx, cz + j, g.o)) if (y < b[4] + r && Math.abs(x - b[0]) < b[2] + r && Math.abs(z - b[1]) < b[3] + r) return b; return null; };
   // chase camera: drops and levels out near the street, and moves in when a wall is behind it
   const camera = (g, f = 165) => { const a = g.cam, l = lowness(g.y), up = 10 - l * 4.6; let d = 27 - l * 3; while (d > 7 && inside(g.x - Math.sin(a) * d, g.y + up, g.z - Math.cos(a) * d, 1.5)) d -= 2; g.cd += (d - g.cd) * (d < g.cd ? .6 : .08); return { x: g.x - Math.sin(a) * g.cd, y: Math.max(3, g.y + up), z: g.z - Math.cos(a) * g.cd, yaw: a, pitch: -.18 + l * .15 + g.pitch * .35, roll: g.roll * -.16, f }; };
+  // the view slides between the jet and the pilot when he gets in or out
+  const view = (g, f = 165) => { const a = camera(g, f); if (!g.p && g.mix < .01) return a; if (g.p) g.eye = Pilot.camera(g, f); const b = g.eye; if (!b) return a; const m = g.mix * g.mix * (3 - 2 * g.mix), l = k => a[k] + (b[k] - a[k]) * m; return { x: l('x'), y: l('y'), z: l('z'), yaw: a.yaw + Pilot.wrap(b.yaw - a.yaw) * m, pitch: l('pitch'), roll: l('roll'), f }; };
+  const extras = g => ({ actor: g.p && g.mode === 'fly' ? (P, s, cam, N) => Pilot.stamp(P, s, cam, N, g.p) : null, clear: g.jet && g.jet.state !== 'fly' ? g.jet.to : null });
+  const cockpit = g => !g.jet ? g : { ...g, ...(g.p ? { x: g.p.x, y: Math.max(0, g.p.y), z: g.p.z, yaw: g.p.yaw, speed: Math.hypot(g.p.vx, g.p.vz) / 2.2, M: .42, way: null, jetAt: g.jet } : {}), hint: Pilot.hint(g), tip: Pilot.tip(g), busy: g.jet.state === 'coming' };
   const scenic = (t, f = 165) => ({ x: 40 + Math.sin(t * .1) * 14, y: 128, z: 540 + t * 4, yaw: Math.sin(t * .05) * .2, pitch: -.1, f });
-  const fleet = g => { const me = { x: g.x, y: g.y, z: g.z, yaw: g.yaw, pitch: g.pitch, roll: g.roll, boost: g.boost || 0 }; if (g.mode !== 'link') return g.mode === 'fly' ? [me] : [];
+  const fleet = g => { const me = { x: g.x, y: g.y, z: g.z, yaw: g.yaw, pitch: g.pitch, roll: g.roll, boost: g.boost || 0, off: g.jet?.state === 'parked', gear: g.jet?.state !== 'fly' && g.jet?.gear }; if (g.mode !== 'link') return g.mode === 'fly' ? [me] : [];
     const at = (r, f, u, i) => ({ ...me, x: g.x + Math.cos(g.yaw) * r + Math.sin(g.yaw) * f, z: g.z - Math.sin(g.yaw) * r + Math.cos(g.yaw) * f, y: g.y + u + Math.sin(g.t * 1.3 + i) * .6, tint: UI.CREW[i][1] }); return [me, at(-17, 16, 4, 1), at(18, 24, 6, 2)]; };
   // Ink: the DS wearing the Playdate's art. Same scene and dot patterns, brighter paper because the DS is backlit
   const INK = [26, 23, 22], PAPER = [226, 220, 205], INKUI = { ...NIGHTS[6], ink: true, sky: [60, 60, 60] };
@@ -20,21 +24,26 @@
   const plate = (S, x0, x1, y0, y1, a, b) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) DS.put(S, x, y, a); UI.title(S, { ...NIGHTS[6], ink: false, wall: a, moon: b, glow: b, fog: b }); };
   const crisp = (S, a, b) => { for (let i = 0; i < S.px.length; i += 4) { const c = S.px[i] > 112 ? b : a; S.px[i] = c[0]; S.px[i + 1] = c[1]; S.px[i + 2] = c[2]; } };
   function draw(g, T, B, v = Sound.view()) {
-    const ink = g.night === 6, N = NIGHTS[g.night], U = ink ? INKUI : N, o = { ...g.o, swell: g.swell }, moving = g.mode === 'fly' || g.mode === 'link'; T.mono = ink;
-    const st = DS.world(T, moving ? camera(g) : scenic(g.t), N, o, ink ? black(fleet(g)) : fleet(g), g.t); g.st = st;
-    if (ink) DS.onebit(T, INK, PAPER);
+    const ink = g.night === 6, N = NIGHTS[g.night], U = ink ? INKUI : N, o = { ...g.o, swell: g.swell, ...extras(g) }, moving = g.mode === 'fly' || g.mode === 'link'; T.mono = ink;
+    const st = DS.world(T, moving ? view(g) : scenic(g.t), N, o, ink ? black(fleet(g)) : fleet(g), g.t); g.st = st;
+    if (ink) DS.onebit(T, INK, PAPER); if (g.p && g.mode === 'fly') UI.tip(T, Pilot.tip(g), ink ? INK : N.wall, ink ? PAPER : N.moon);
     if (g.mode === 'menu') { if (ink) { plate(T, 11, 245, 12, 82, INK, PAPER); crisp(T, INK, PAPER); } else UI.title(T, N); }
-    if (g.mode === 'fly') UI.fly(B, U, g); else if (g.mode === 'menu') UI.menu(B, U, g.sel); else if (g.mode === 'score') UI.score(B, U, g, v); else if (g.mode === 'tune') UI.tune(B, U, g.o, g.night); else UI.link(B, U);
+    if (g.mode === 'fly') UI.fly(B, U, cockpit(g)); else if (g.mode === 'menu') UI.menu(B, U, g.sel); else if (g.mode === 'score') UI.score(B, U, g, v); else if (g.mode === 'tune') UI.tune(B, U, g.o, g.night); else UI.link(B, U);
     if (ink) DS.onebit(B, INK, PAPER);
     return st;
   }
-  function drawPd(g, S) { S.mono = true; const N = NIGHTS[6], moving = g.mode === 'fly' || g.mode === 'link'; DS.world(S, moving ? camera(g, 206) : scenic(g.t, 206), N, { ...g.o, swell: g.swell }, black(fleet(g)), g.t); DS.onebit(S); if (g.mode === 'menu') plate(S, 84, 318, 26, 96, DS.INK, DS.PAPER); UI.pd(S, g); crisp(S, DS.INK, DS.PAPER); }
+  function drawPd(g, S) { S.mono = true; const N = NIGHTS[6], moving = g.mode === 'fly' || g.mode === 'link'; DS.world(S, moving ? view(g, 206) : scenic(g.t, 206), N, { ...g.o, swell: g.swell, ...extras(g) }, black(fleet(g)), g.t); DS.onebit(S); if (g.mode === 'menu') plate(S, 84, 318, 26, 96, DS.INK, DS.PAPER); UI.pd(S, cockpit(g)); crisp(S, DS.INK, DS.PAPER); }
+  const { wrap } = Pilot;
   function step(dt) {
     g.t += dt; if (keys.has('wind')) { g.crank += dt * 5; g.swell = Math.min(1, g.swell + dt * .7); } if (keys.has('unwind')) { g.crank -= dt * 5; g.swell = Math.max(0, g.swell - dt * .7); } if (!g.touch) { g.bend *= Math.exp(-dt * 7); g.swell = Math.max(0, g.swell - dt * .09); }
-    music(); if (g.mode !== 'fly' && g.mode !== 'link') return;
+    music(); g.mix = clamp(g.mix + (g.p ? dt : -dt) * 1.3, 0, 1); if (g.mode === 'link' && g.jet.state !== 'fly') { g.p = null; g.jet.state = 'fly'; g.altT = Math.max(60, g.y); g.street = false; } if (g.mode !== 'fly' && g.mode !== 'link') return;
     let tx = (keys.has('right') ? 1 : 0) - (keys.has('left') ? 1 : 0), ty = (keys.has('down') ? 1 : 0) - (keys.has('up') ? 1 : 0);
+    if (g.jet.state !== 'fly') {
+      const j = g.jet; Pilot.jetStep(g, dt); g.x = j.x; g.y = j.y; g.z = j.z; g.yaw = j.yaw; g.roll = j.roll; g.pitch = j.pitch; g.boost = j.boost || 0; g.speed = 0; if (!g.p || g.mix > .99) g.cam += wrap(g.yaw - g.cam) * Math.min(1, dt * 2.5);
+      if (!g.p && j.state === 'parked') Pilot.out(g); if (g.p) Pilot.step(g, dt, tx, -ty, keys.has('b')); return;
+    }
     if (tx || ty) { g.auto = false; g.way = null; } if (ty) g.altT = null;
-    const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), low = lowness(g.y), man = tx;
+    const low = lowness(g.y), man = tx;
     if (g.auto) { g.idle += dt; if (g.idle > (g.street ? 24 : 12)) street(!g.street); }          // the attract flight visits the street too
     if (g.way) { const dx = g.way[0] - g.x, dz = g.way[1] - g.z; if (Math.hypot(dx, dz) < 22) g.way = null; else { let e = Math.atan2(dx, dz) - g.yaw; e = Math.atan2(Math.sin(e), Math.cos(e)); tx = clamp(e * 2, -1, 1); } }
     else if (!tx && (g.street || low > .5)) {      // street assist: settle down the middle of the nearest avenue or cross street
@@ -60,24 +69,27 @@
   function street(on) { g.street = on; g.altT = on ? 8 : 100; g.idle = 0; }
   // where you are and how you fly becomes the engine's world input
   const DIST = { midtown: 0, downtown: 1, village: 2, uptown: 2, borough: 2, park: 3, river: 3 };
-  function music() { if (!Sound.on) return; const q = DS.zone(Math.floor(g.x / AVE), Math.floor(g.z / ST)), z = mod(g.z / ST, LOOP), near = (x, zz) => clamp(1 - Math.hypot(g.x - x, (z - zz) * ST) / 260, 0, 1), choir = near(-AVE / 2, 18.5), sub = q === 'river' ? near(g.x, DS.BRIDGE + .5) : 0, moving = g.mode === 'fly' || g.mode === 'link';
-    Sound.world(DIST[q], moving ? clamp(g.y / 200, 0, 1) : .6, moving ? clamp(g.speed / 110, 0, 1) : .2, g.o.rain, g.o.fog, moving ? .15 + lowness(g.y) * .8 : .2, .3 + lowness(g.y) * .6, sub > choir ? 3 : choir > 0 ? 0 : -1, Math.max(sub, choir)); Sound.play(g.bend, Math.max(g.swell, g.boost ? .5 : 0)); }
+  function music() { if (!Sound.on) return; const p = g.p, X = g; { const g = p ? { ...X, x: p.x, y: Math.max(0, p.y), z: p.z, speed: Math.hypot(p.vx, p.vz) * 1.6, swell: p.state === 'glide' ? Math.max(.55, X.swell) : X.swell } : X; const q = DS.zone(Math.floor(g.x / AVE), Math.floor(g.z / ST)), z = mod(g.z / ST, LOOP), near = (x, zz) => clamp(1 - Math.hypot(g.x - x, (z - zz) * ST) / 260, 0, 1), choir = near(-AVE / 2, 18.5), sub = q === 'river' ? near(g.x, DS.BRIDGE + .5) : 0, moving = g.mode === 'fly' || g.mode === 'link';
+    Sound.world(DIST[q], moving ? clamp(g.y / 200, 0, 1) : .6, moving ? clamp(g.speed / 110, 0, 1) : .2, g.o.rain, g.o.fog, moving ? .15 + lowness(g.y) * .8 : .2, .3 + lowness(g.y) * .6, sub > choir ? 3 : choir > 0 ? 0 : -1, Math.max(sub, choir)); Sound.play(g.bend, Math.max(g.swell, g.boost ? .5 : 0)); } }
   const num = n => n.toLocaleString('en-US');
-  function frame() { const lk = g.night === 6 ? 'Show in colour' : 'Show in ink'; if ($('look').textContent !== lk) $('look').textContent = lk; if (seenPd) { drawPd(g, pds); show($('pd'), pds); } if (!seen) return; const st = draw(g, top, bot); show($('top'), top); show($('bot'), bot); $('pc').textContent = `${num(st.polys)} of 2,048`; $('vc').textContent = `${num(st.verts)} of 6,144`; $('pb').style.width = st.polys / 20.48 + '%'; $('vb').style.width = st.verts / 61.44 + '%'; }
+  function frame() { const act = 'Menu: ' + Pilot.hint(g).toLowerCase(); if ($('act').textContent !== act) $('act').textContent = act; $('try').textContent = g.p ? 'Back to the jet' : 'Get out and run'; const lk = g.night === 6 ? 'Show in colour' : 'Show in ink'; if ($('look').textContent !== lk) $('look').textContent = lk; if (seenPd) { drawPd(g, pds); show($('pd'), pds); } if (!seen) return; const st = draw(g, top, bot); show($('top'), top); show($('bot'), bot); $('pc').textContent = `${num(st.polys)} of 2,048`; $('vc').textContent = `${num(st.verts)} of 6,144`; $('pb').style.width = st.polys / 20.48 + '%'; $('vb').style.width = st.verts / 61.44 + '%'; }
 
   function press(k) {
     if (still) awake = true;
     if (k === 'start') g.mode = g.mode === 'menu' ? 'fly' : 'menu';
     else if (k === 'x') g.night = (g.night + 1) % 7;
+    else if (k === 'y') { if (g.mode === 'fly' || g.mode === 'menu') { g.mode = 'fly'; Pilot.button(g); } }
+    else if (g.p && g.mode === 'fly' && k === 'a') { Pilot.jump(g); keys.add('a'); }
+    else if (g.p && g.mode === 'fly' && k === 'b') { Pilot.fold(g.p); keys.add('b'); }
+    else if (k === 'drop' && g.jet.state !== 'fly') return;
     else if (k === 'drop') { g.mode = 'fly'; g.auto = false; street(!g.street); }
-    else if (k === 'y') g.o.rain = g.o.rain ? 0 : .5;
     else if (g.mode === 'menu') { if (k === 'up') g.sel = (g.sel + 3) % 4; if (k === 'down') g.sel = (g.sel + 1) % 4; if (k === 'a') g.mode = UI.MENU[g.sel][0]; if (k === 'b') g.mode = 'fly'; if (k !== 'up' && k !== 'down') return; }
     else if (g.mode !== 'fly' && k === 'b') g.mode = 'menu';
     else if (g.mode === 'link' && k === 'a') g.mode = 'fly';
     else if (g.mode === 'tune' && k === 'left') g.night = (g.night + 6) % 7; else if (g.mode === 'tune' && k === 'right') g.night = (g.night + 1) % 7;
     else keys.add(k);
   }
-  const KEY = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', z: 'a', x: 'b', Enter: 'start', s: 'x', a: 'y', c: 'drop', '.': 'wind', ',': 'unwind' }, ds = $('ds'), pdh = $('pdh');
+  const KEY = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', z: 'a', x: 'b', Enter: 'start', s: 'x', a: 'y', e: 'y', ' ': 'a', c: 'drop', '.': 'wind', ',': 'unwind' }, ds = $('ds'), pdh = $('pdh');
   for (const d of [ds, pdh]) d.addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey) return; const btn = e.target.dataset.k; if (btn && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); if (!e.repeat) press(btn); return; } const k = KEY[e.key] || KEY[e.key.toLowerCase()]; if (k) { e.preventDefault(); if (!e.repeat) press(k); } });
   addEventListener('keyup', e => { const k = KEY[e.key] || KEY[e.key.toLowerCase()] || e.target.dataset?.k; if (k) keys.delete(k); }); addEventListener('blur', () => keys.clear());
   document.querySelectorAll('[data-k]').forEach(b => { b.onpointerdown = e => { b.setPointerCapture(e.pointerId); press(b.dataset.k); b.classList.add('on'); }; b.onpointerup = b.onpointercancel = () => { keys.delete(b.dataset.k); b.classList.remove('on'); }; });
@@ -85,7 +97,7 @@
   const stylus = (e, first) => {
     const r = $('bot').getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 256, y = (e.clientY - r.top) / r.height * 192; if (still) awake = true;
     if ((g.mode === 'fly' || g.mode === 'score') && (first ? y > 160 : g.touch)) { g.touch = true; g.bend = clamp((x - 128) / 112, -1, 1) * 2; g.swell = Math.min(1, g.swell + .06); }
-    else if (g.mode === 'fly') { if (x < 54 && y < 150) { g.auto = false; const h = (134 - y) / 118 * 220; if (h < 26) street(true); else { g.street = false; g.altT = Math.min(210, h); } } else if (x > 204 && y < 142) g.throttle = clamp((122 - y) / 94, 0, 1); else if (first && x > 58 && x < 198 && y > 8 && y < 132) g.way = [g.x + (x - 128) / g.M, g.z - (y - 70) / g.M]; }
+    else if (g.mode === 'fly') { if (y > 136 && y < 164 && x > 56 && x < 200) { if (first) press('y'); } else if (g.jet.state !== 'fly') return; else if (x < 54 && y < 150) { g.auto = false; const h = (134 - y) / 118 * 220; if (h < 26) street(true); else { g.street = false; g.altT = Math.min(210, h); } } else if (x > 204 && y < 142) g.throttle = clamp((122 - y) / 94, 0, 1); else if (first && x > 58 && x < 198 && y > 8 && y < 132) g.way = [g.x + (x - 128) / g.M, g.z - (y - 70) / g.M]; }
     else if (g.mode === 'score') { if (first && y > 50) { const i = clamp((x - 11) / 39 | 0, 0, 5); Sound.toggle(i); } }
     else if (g.mode === 'menu') { if (first && y > 8 && y < 164) { g.sel = clamp((y - 8) / 39 | 0, 0, 3); g.mode = UI.MENU[g.sel][0]; } }
     else if (g.mode === 'tune') { if (y < 68) { if (first) g.night = [6, 0, 1, 2, 3, 4, 5][clamp((x - 6) / 35 | 0, 0, 6)]; } else { const [id, , a, b] = UI.SL[clamp((y - 72) / 27 | 0, 0, 3)]; g.o[id] = a + clamp((x - 80) / 161, 0, 1) * (b - a); } }
@@ -101,6 +113,9 @@
 
   const snd = [...document.querySelectorAll('.snd[aria-pressed]')]; snd.forEach(b => b.onclick = async () => { const on = !Sound.on; snd.forEach(n => { n.textContent = on ? 'Turn music off' : 'Turn music on'; n.setAttribute('aria-pressed', on); }); try { await Sound.set(on); music(); } catch (e) { snd.forEach(n => n.textContent = 'Music unavailable here'); console.warn(e); } });
   $('look').onclick = () => { g.night = g.night === 6 ? 0 : 6; if (still) awake = true; frame(); };
+  // jump straight to a rooftop pad with the jet parked beside him
+  const rooftop = (g, x = 0, z = 1000) => { let best = null; for (let i = -3; i < 3; i++) for (let j = 0; j < 14; j++) for (const [X, Z, w, , h, k] of DS.lots(Math.floor(x / AVE) + i, Math.floor(z / ST) + j, g.o)) if (k === 2 && (!best || Math.abs(h - 95) < Math.abs(best.y - 95))) best = { x: X - w * .25, y: h, z: Z, yaw: 0, pad: true }; Object.assign(g.jet, { state: 'parked', to: best, ...best, y: best.y + Pilot.GEAR, roll: 0, pitch: 0, boost: 0, gear: true }); Object.assign(g, { x: best.x, y: g.jet.y, z: best.z, yaw: 0, cam: 0, roll: 0, pitch: 0, mode: 'fly', auto: false, way: null }); Pilot.out(g); g.p.vy = 0; g.p.y = best.y; g.p.state = 'ground'; g.mix = 1; return best; };
+  $('try').onclick = () => { if (g.p) { g.p = null; g.jet.state = 'fly'; g.street = false; g.altT = 120; g.y = Math.max(g.y, 120); g.speed = 40; } else if (!rooftop(g)) return; if (still) awake = true; frame(); $('ds').scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' }); $('ds').focus({ preventScroll: true }); };
   $('seed').onclick = () => Sound.seed(Math.random() * 1e6 | 0);
 
   // ---- fixed text and still pictures
@@ -117,6 +132,17 @@
   const DOWN = [[{ ...low, x: 0, z: 860, yaw: 0, cam: 0, roll: .1, t: 5 }, 0, 'Up the avenue', 'Cabs, crossings and corner lamps, with the moon at the end of the canyon.'], [{ ...low, x: 200, z: 1160, y: 13, yaw: .1, cam: .05, roll: -.4, t: 11, o: { ...opts(), rain: .9 } }, 1, 'Neon in the rain', 'Hotels, diners and bars hang lettered signs. Rain brings out umbrellas.'], [{ ...low, x: -300, z: 440, y: 8, yaw: 0, cam: 0, roll: 0, t: 21 }, 3, 'Through the village', 'Low walk-ups, water towers overhead and steam from the manholes.']];
   $('down').innerHTML = DOWN.map(b => `<figure><canvas></canvas><figcaption><h3>${b[2]}</h3>${b[3]}</figcaption></figure>`).join('');
   DOWN.forEach((b, i) => { const s = DS.screen(), p = { ...pose, o: opts(), ...b[0] }; s.mono = true; DS.world(s, camera(p), NIGHTS[6], { ...p.o, swell: .4 }, fleet(p), p.t); DS.onebit(s, INK, PAPER); show($('down').children[i].querySelector('canvas'), s); });
+  const BG = i => { const y = i / 384 | 0; return y === 79 || y > 79 && (i + y & 3) === 0 && y & 1 ? PAPER : y > 79 ? INK : (i % 384 & 3) === 1 && (y & 3) === 1 ? [90, 86, 80] : INK; };
+  // ---- the Pilot: sprite sheet and staged stills
+  const sheet = DS.screen(384, 96); for (let i = 0; i < 384 * 96; i++) { const v = BG(i); sheet.px[i * 4] = v[0]; sheet.px[i * 4 + 1] = v[1]; sheet.px[i * 4 + 2] = v[2]; }
+  [['idle', 4, 0], ['run', 2, .02], ['run', 2, .27], ['run', 2, .52], ['run', 1, .77], ['jump', 2, 0], ['fall', 3, 0], ['land', 2, 0], ['call', 5, 0], ['glide', 0, 0]].forEach(([p, d, ph], i) => { const S = Pilot.sprite(i === 9 ? 12 : 20, d / 8 * Math.PI * 2, p, ph, 0, p === 'glide' ? .8 : .1), ox = (i === 9 ? 343 : 20 + i * 33) - S.R, oy = (i === 9 ? 52 : 78) - (i === 9 ? S.R : S.foot) | 0; for (let y = 0; y < S.W; y++) for (let x = 0; x < S.W; x++) { const v = S.px[y * S.W + x]; if (v) DS.put(sheet, ox + x, oy + y, v < 3 ? INK : PAPER); } });
+  show($('sheet'), sheet);
+  const stage = (pad, fn) => { const s = { ...g, o: opts(), jet: { ...g.jet }, p: null, mode: 'fly', t: 7, swell: .4 }; const top = rooftop(s, pad[0], pad[1]); fn(s, top); Object.assign(s, { x: s.jet.x, y: s.jet.y, z: s.jet.z, yaw: s.jet.yaw, roll: s.jet.roll }); for (let i = 0; i < 40; i++) Pilot.camera(s, 165); return s; };
+  const FOOT = [[stage([0, 1000], (s, b) => { Object.assign(s.p, { x: b.x + 3, z: b.z - 10.5, y: b.y, pose: 'idle', yaw: .5, cam: .25 }); }), 'Step out', 'Land on a marked rooftop pad or a quiet cross street. He hops down and the jet waits.'],
+    [stage([0, 1000], (s, b) => { Object.assign(s.p, { x: 0, z: b.z - 60, y: 62, pose: 'glide', state: 'glide', yaw: .1, cam: 0, bank: .3, gs: 27, sink: 6 }); }), 'Open the coat', 'Jump off the edge and glide the avenue. Dive for speed, then pull up to swoop.'],
+    [stage([0, 1000], (s, b) => { const to = { x: 50, y: .45, z: 1100, yaw: Math.PI / 2 }; Object.assign(s.jet, { state: 'coming', to, x: 54, y: 9, z: 1101, yaw: 1.2, roll: -.12, gear: true }); Object.assign(s.p, { x: 26, z: 1096, y: .45, pose: 'call', yaw: 1.4, cam: 1.4 }); }), 'Call it down', 'One button. The jet climbs over the rooftops and settles at the nearest clear spot.']];
+  $('foot').innerHTML = FOOT.map(b => `<figure><canvas></canvas><figcaption><h3>${b[1]}</h3>${b[2]}</figcaption></figure>`).join('');
+  FOOT.forEach(([p], i) => { const s = DS.screen(); s.mono = true; const c = Pilot.camera(p, 165); DS.world(s, c, NIGHTS[6], { ...p.o, swell: .4, ...extras(p) }, fleet(p).map(c => ({ ...c, off: true })), p.t); DS.onebit(s, INK, PAPER); show($('foot').children[i].querySelector('canvas'), s); });
   $('pdb').innerHTML = PDB.map(b => `<figure><canvas></canvas><figcaption>${b[1]}</figcaption></figure>`).join('');
   PDB.forEach((b, i) => { const s = DS.screen(400, 240); drawPd({ ...pose, o: opts(), ...b[0] }, s); show($('pdb').children[i].querySelector('canvas'), s); });
   const six = NIGHTS.slice(0, 6);

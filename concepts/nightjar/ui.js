@@ -35,6 +35,8 @@ const UI = (() => {
     { const bZ = (Math.round((z / ST - DS.BRIDGE) / LOOP) * LOOP + DS.BRIDGE + .5) * ST; for (const [a, b] of DS.RIVER) cut(px(a * AVE), py(bZ) - 1, px(b * AVE), py(bZ) + 1, k.cream); }
     if (way) { const X = clamp(px(way[0]), 66, 190), Y = clamp(py(way[1]), 16, 125); for (const [a, b, c, d] of [[-5, 0, 0, -5], [0, -5, 5, 0], [5, 0, 0, 5], [0, 5, -5, 0]]) line(s, X + a, Y + b, X + c, Y + d, k.cream); }
     const R = (a, b) => [cx + a * Math.cos(yaw) + b * Math.sin(yaw), cy + a * Math.sin(yaw) - b * Math.cos(yaw)]; const A = R(0, 7), B = R(-5, -5), D = R(5, -5), E = R(0, -2); for (let t = 0; t <= 1; t += .1) { line(s, ...A, B[0] + (E[0] - B[0]) * t, B[1] + (E[1] - B[1]) * t, k.cream); line(s, ...A, D[0] + (E[0] - D[0]) * t, D[1] + (E[1] - D[1]) * t, k.cream); }
+    if (g.jetAt) { const X = clamp(px(g.jetAt.x), 68, 188), Y = clamp(py(g.jetAt.z), 16, 125) | 0; for (let u = -7; u <= 7; u++) for (let v = -3; v <= 3; v++) { const a = Math.abs(u), on = v >= a * .3 - 2 && v <= 1.6 - (a % 3) * .8 - a * .06; if (on) put(s, X + u, Y + v, k.cream); } }
+    if (g.hint) { panel(s, 56, 138, 144, 24, g.busy ? k.bg : k.sel, k.cream, g.busy ? k.mid : k.sel); text(s, (g.busy || g.hint[0] === 'J' ? '' : 'Y: ') + g.hint, 128, 147, g.busy ? k.cream : k.on, .5); }
     // altimeter: a skyscraper that fills
     const fill = clamp(alt / 220, 0, 1); for (let j = 0; j < 118; j++) { const w = j < 60 ? 14 : j < 88 ? 10 : j < 104 ? 6 : 1, on = j / 118 < fill; for (let i = -w; i <= w; i++) put(s, 28 + i, 134 - j, Math.abs(i) === w ? k.cream : on ? (i & 3 ? k.hot : k.mid) : k.deep); }
     rect(s, 13, 135, 31, 2, g.street ? k.cream : k.mid); text(s, g.street ? 'Street' : 'Alt', 28, 140, g.street ? k.cream : k.dim, .5); text(s, Math.round(alt), 28, 150, k.cream, .5);
@@ -55,8 +57,9 @@ const UI = (() => {
 
   // Playdate overlay: a small dial for the crank, height and speed
   function pd(s, g) { const { INK: a, PAPER: b } = DS, cx = 370, cy = 208; for (let y = -22; y <= 22; y++) for (let x = -22; x <= 22; x++) { const d = Math.hypot(x, y); if (d < 22) put(s, cx + x, cy + y, d > 20 ? b : d > 18 ? a : d > 16 && (Math.atan2(x, -y) + Math.PI * 2) % (Math.PI * 2) < g.swell * Math.PI * 2 ? b : a); } const t = g.crank; for (const o of [0, 1]) line(s, cx + o, cy, cx + o + Math.sin(t) * 13, cy - Math.cos(t) * 13, b);
-    const l = `Alt ${Math.round(g.y)}  Spd ${Math.round(g.speed * 2.2)}`; rect(s, 8, 222, width(l) + 8, 13, a); text(s, l, 12, 225, b); }
+    const l = g.tip || `Alt ${Math.round(g.y)}  Spd ${Math.round(g.speed * 2.2)}`; rect(s, 8, 222, width(l) + 8, 13, a); text(s, l, 12, 225, b); }
 
+  const tip = (s, t, a, b) => { rect(s, 6, s.h - 17, width(t) + 8, 12, a); text(s, t, 10, s.h - 14, b); };
   const SL = [['height', 'Height', .5, 1.6], ['density', 'Density', .35, 1], ['fog', 'Fog', 0, 1], ['rain', 'Rain', 0, 1]];
   function tune(s, N, o, night) { const k = frame(s, N); text(s, 'Night', 10, 8, k.dim); text(s, N.name, 246, 8, k.cream, 1);
     [6, 0, 1, 2, 3, 4, 5].forEach((i, j) => { const n = DS.NIGHTS[i], x = 6 + j * 35; panel(s, x, 20, 33, 44, n.sky, i === night ? k.cream : k.mid, i === night ? k.hot : n.sky); for (let y = 0; y < 34; y++) for (let u = 0; u < 25; u++) { const d = Math.hypot(u - 13, y - 13), h = 20 + (DS.hash(u >> 2, i, 3) * 11 | 0); put(s, x + 4 + u, 25 + y, y > h ? n.wall : d < 6 ? n.moon : mix(n.sky, n.fog, Math.floor(y / 5) / 6)); } });
@@ -66,5 +69,5 @@ const UI = (() => {
   function link(s, N) { const k = frame(s, N); fan(s, 128, 96, 220, k.deep, k.bg);
     CREW.forEach(([t, c], i) => { const x = 10 + (i & 1) * 122, y = 10 + (i >> 1) * 62; panel(s, x, y, 114, 54, k.bg, c ? k.cream : k.mid, k.mid); const X = x + 25, Y = y + 27, d = c || k.mid; for (let j = -9; j <= 9; j++) { const w = j < -4 ? 0 : j < 4 ? 18 - (j < 0 ? j * j : j) : 0; for (let u = -w; u <= w; u++) if ((c || (u + j & 1)) && j < 7 - Math.abs(Math.sin(u * .5)) * 5) put(s, X + u, Y + j, d); } text(s, t, x + 50, y + 18, c ? k.cream : k.dim); text(s, c ? i ? 'Ready' : 'Host' : 'Waiting', x + 50, y + 30, c ? k.hot : k.mid); });
     panel(s, 10, 138, 114, 42, k.sel, k.cream, k.hot); text(s, 'Launch', 67, 156, k.on, .5); panel(s, 132, 138, 114, 42, k.bg, k.dim, k.mid); text(s, 'Flare', 189, 156, k.dim, .5); }
-  return { title, menu, fly, tune, link, score, pd, MENU, SL, CREW };
+  return { title, menu, fly, tune, link, score, pd, tip, MENU, SL, CREW };
 })();

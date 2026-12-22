@@ -34,7 +34,7 @@ const DS = (() => {
   const PARTS = {
     'Wedding-cake setback': (h, w, d) => [B(w, d, 0, h * .5), B(w * .78, d * .78, h * .5, h * .74), B(w * .52, d * .54, h * .74, h * .93), B(w * .3, d * .3, h * .93, h, 1)],
     'Water-tower walk-up': (h, w, d) => [B(w, d, 0, h * .96), B(w * 1.06, d * 1.06, h * .96, h, 1), ...tank(h, w, d)],
-    'Glass slab': (h, w, d) => [B(w * .95, d * .95, 0, h, 7), B(w * .4, d * .4, h, h + 5, 1)],
+    'Glass slab': (h, w, d) => [B(w * .95, d * .95, 0, h, 7), [4, w * .2, d * .5, w * .2, d * .5, h, h + 5, 1, w * .72, 0]],
     'Twin-peak apartments': (h, w, d) => [B(w, d, 0, h * .66), ...[-1, 1].flatMap(s => [[4, w * .3, d * .5, w * .3, d * .5, h * .66, h * .92, 0, s * w * .62, 0], [4, w * .2, d * .3, w * .08, d * .12, h * .92, h * 1.06, 2, s * w * .62, 0]])],
     'Empire tower': () => [B(17, 13, 0, 34), B(13, 10, 34, 128), B(10, 8, 128, 146), B(6, 6, 146, 158, 1), [8, 3, 3, 2.6, 2.6, 158, 172, 2], [4, .9, .9, 0, 0, 172, 200, 1]],
     'Chrome crown': () => [B(13, 13, 0, 50), B(9.5, 9.5, 50, 112), B(9.5, 9.5, 112, 122, 2, .82), B(7.8, 7.8, 122, 131, 1, .74), B(5.8, 5.8, 131, 139, 2, .66), B(3.8, 3.8, 139, 148, 1, .35), B(1.3, 1.3, 148, 180, 1, 0)],
@@ -211,7 +211,7 @@ const DS = (() => {
     if (low) for (let i = cx - 1; i <= cx + 2; i++) if (i > -7 && i < 7) {
       const X = i * AVE;
       for (const d of [-1, 1]) for (let k = -6; k <= 6; k++) {              // traffic: yellow cabs and dark sedans in both directions
-        const sp = d < 0 ? -19 : 16, slot = Math.floor((cam.z - t * sp) / 34) + k, Z = slot * 34 + t * sp + hash(slot, i, 11) * 16, lane = X + d * (hash(slot, i, 12) < .5 ? 2.2 : 6.4); if (hash(slot, i + d * 9, 13) < .25 || see(lane, Z, 6) < 0 || Math.abs(Z - cam.z) > near) continue;
+        const sp = d < 0 ? -19 : 16, slot = Math.floor((cam.z - t * sp) / 34) + k, Z = slot * 34 + t * sp + hash(slot, i, 11) * 16, lane = X + d * (hash(slot, i, 12) < .5 ? 2.2 : 6.4); if (hash(slot, i + d * 9, 13) < .25 || see(lane, Z, 6) < 0 || Math.abs(Z - cam.z) > near || o.actor && Math.hypot(lane - cam.x, Z - cam.z) < 15) continue;
         const cab = hash(slot, i, 14) < .55, col = cab ? mix(N.win, N.moon, .15) : mix(N.wall, N.fog, .4);
         P.frustum(lane, Z, [4, 1.35, 3.3, 1.35, 3.3, .7, 1.8, 3, 0, 0, col]); P.frustum(lane, Z, [4, 1.2, 1.8, .95, 1.2, 1.8, 2.9, 3, 0, 0, mix(col, N.wall, .5)]);
         for (const e of [-.85, .85]) { P.sprite(lane + e, 1, Z - 3.4, .55, .55, d > 0 ? N.glow : N.moon); if (d < 0) P.sprite(lane + e, .45, Z - 5, .7, .3, N.moon, .5); }
@@ -233,6 +233,7 @@ const DS = (() => {
     for (let i = -Rx; i <= Rx; i++) for (let j = -Rz; j <= Rz; j++) { if (see((cx + i + .5) * AVE, (cz + j + .5) * ST, 40) < 0) continue; for (const b of lots(cx + i, cz + j, o)) { const f = see(b[0], b[1], 20); if (f >= 0) list.push([f, b]); } }
     list.sort((a, b) => a[0] - b[0]);
     for (const [f, [x, z, w, d, h, k]] of list) { if (P.st.verts > 5350) break; for (const g of (k > 3 ? KIT[k] : f > fogFar * .55 ? h > 70 ? far2 : box1 : KIT[k])(h, w, d)) P.frustum(x, z, g);
+      if (k === 2 && f < 300 && cam.y > h) { const X = x - w * .25, r = 8.6, y = h + .12, q = (x0, x1, z0, z1) => P.quad([[X + x0, y, z + z0], [X + x0, y, z + z1], [X + x1, y, z + z1], [X + x1, y, z + z0]], 3, 1, N.moon); q(-r, -r + .7, -r, r); q(r - .7, r, -r, r); if (f < 150) { q(-r, r, -r, -r + .7); q(-r, r, r - .7, r); q(-.5, .5, -4, 4); } }   // landing pad
       if (low && f < near && k < 6) { const j = Math.round(z / ST), tone = [N.glow, N.moon, N.win, mix(N.fog, N.moon, .5)], c1 = tone[hash(x | 0, j, 21) * 4 | 0], side = mod(x, AVE) < AVE / 2 ? -1 : 1;
         P.frustum(x, z, [4, w + .3, d + .3, w + .3, d + .3, 0, 7.4, 10, 0, 0, c1]);
         if (f < 190 && hash(x | 0, j, 22) < .62) { const X = x + side * (w + .3), id = hash(x | 0, j, 23) * SIGNS.length | 0, H = SIGNS[id]?.length * 3.1 || 9, Z = z + (hash(x | 0, j, 24) - .5) * d, xs = side > 0 ? [X, X + 3.6] : [X - 3.6, X], c2 = tone[hash(x | 0, j, 25) * 3 | 0]; if (SIGNS[id]) P.quad([[xs[0], 9, Z, cam.z < Z ? 0 : 1, 1], [xs[0], 9 + H, Z, cam.z < Z ? 0 : 1, 0], [xs[1], 9 + H, Z, cam.z < Z ? 1 : 0, 0], [xs[1], 9, Z, cam.z < Z ? 1 : 0, 1]], 11, id, c2); } }
@@ -245,12 +246,14 @@ const DS = (() => {
       }
       for (let i = cx; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 4; j++) if (i > -7 && i < 7 && hash(i, j, 41) < .45) for (let k = 0; k < 7; k++) { const a = (t * .35 + k / 7) % 1; P.sprite(i * AVE + 9 + Math.sin(k * 2.4 + t) * a * 2.5, .5 + a * 13, j * ST + 4, 1.5 + a * 4.5, 1.4 + a * 2.6, N.moon, .3 * (1 - a)); }
     }
-    for (let i = Math.max(PARK[0], cx - 2); i <= Math.min(PARK[1] - 1, cx + 2); i++) for (let j = cz - 5; j <= cz + 5; j++) if (low && zone(i, j) === 'park') for (let k = 0; k < 4; k++) { const X = (i + .24 + hash(i * 4 + k, j, 51) * .52) * AVE, Z = (j + hash(i * 4 + k, j, 52)) * ST; if (see(X, Z, 6) < 0 || P.st.verts > 5500) continue; const H = 9 + hash(i * 4 + k, j, 53) * 7, c = mix(N.wall, N.fog, .45); P.frustum(X, Z, [4, .5, .5, .4, .4, 0, H * .4, 3, 0, 0, N.wall]); P.frustum(X, Z, [4, 3.4, 3.4, .6, .6, H * .3, H, 3, 0, 0, c]); }
+    for (let i = Math.max(PARK[0], cx - 2); i <= Math.min(PARK[1] - 1, cx + 2); i++) for (let j = cz - 5; j <= cz + 5; j++) if (low && zone(i, j) === 'park') for (let k = 0; k < 4; k++) { const X = (i + .24 + hash(i * 4 + k, j, 51) * .52) * AVE, Z = (j + hash(i * 4 + k, j, 52)) * ST; if (see(X, Z, 6) < 0 || P.st.verts > 5500 || o.clear && Math.hypot(X - o.clear.x, Z - o.clear.z) < 13) continue; const H = 9 + hash(i * 4 + k, j, 53) * 7, c = mix(N.wall, N.fog, .45); P.frustum(X, Z, [4, .5, .5, .4, .4, 0, H * .4, 3, 0, 0, N.wall]); P.frustum(X, Z, [4, 3.4, 3.4, .6, .6, H * .3, H, 3, 0, 0, c]); }
     for (const c of crafts) {
+      if (c.gear) for (const [gx, gz] of [[0, 4.6], [-2.3, -2], [2.3, -2]]) { const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), X = c.x + (gx * cy + gz * sy) * .8, Z = c.z + (gz * cy - gx * sy) * .8; P.frustum(X, Z, [4, .16, .16, .16, .16, c.y - 1.7, c.y + .3, 1]); P.frustum(X, Z, [4, .4, .4, .4, .4, c.y - 1.7, c.y - 1.1, 1]); }
       const W = P.craft(c, .8, c.tint), len = 5 + (c.boost || 0) * 26;
-      for (const e of [-2.3, 2.3]) for (let k = 0; k < 30; k++) { const p = P.project(...W([e, .8, -4.8 - k / 30 * len])); if (p) for (let w = 0; w < 3; w++) blend(s, p[0] + w - 1, p[1], mix(N.moon, N.win, k / 30), .85 * (1 - k / 30)); }
+      for (const e of [-2.3, 2.3]) for (let k = 0; k < (c.off ? 0 : 30); k++) { const p = P.project(...W([e, .8, -4.8 - k / 30 * len])); if (p) for (let w = 0; w < 3; w++) blend(s, p[0] + w - 1, p[1], mix(N.moon, N.win, k / 30), .85 * (1 - k / 30)); }
     }
-    if (crafts.length) for (let y = 1; y < s.h - 1; y++) for (let x = 1; x < s.w - 1; x++) { const i = y * s.w + x; if (!s.id[i] && (s.id[i - 1] || s.id[i + 1] || s.id[i - s.w] || s.id[i + s.w])) put(s, x, y, s.id[i + s.w] || s.mono ? N.moon : mix(N.moon, N.glow, .6)); }   // hardware edge marking
+    if (o.actor) o.actor(P, s, cam, N);
+    if (crafts.length || o.actor) for (let y = 1; y < s.h - 1; y++) for (let x = 1; x < s.w - 1; x++) { const i = y * s.w + x; if (!s.id[i] && (s.id[i - 1] || s.id[i + 1] || s.id[i - s.w] || s.id[i + s.w])) put(s, x, y, s.id[i + s.w] || s.mono ? N.moon : mix(N.moon, N.glow, .6)); }   // hardware edge marking
     if (o.rain > 0) rain(s, N, o.rain, t);
     return P.st;
   }
@@ -276,5 +279,5 @@ const DS = (() => {
     }
     for (let i = 0; i < W * H; i++) { const c = out[i] ? paper : ink; s.px[i * 4] = c[0]; s.px[i * 4 + 1] = c[1]; s.px[i * 4 + 2] = c[2]; }
   }
-  return { NIGHTS, PARTS, AVE, ST, LOOP, RIVER, PARK, BRIDGE, zone, lots, mod, screen, put, blend, mix, clamp, hash, world, part, onebit, INK, PAPER, SIGNS };
+  return { NIGHTS, PARTS, KIT, AVE, ST, LOOP, RIVER, PARK, BRIDGE, zone, lots, mod, screen, put, blend, mix, clamp, hash, world, part, onebit, INK, PAPER, SIGNS };
 })();
