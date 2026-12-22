@@ -43,6 +43,8 @@ const DS = (() => {
   const KIT = Object.values(PARTS), box1 = (h, w, d) => [B(w * .92, d * .92, 0, h * .97)], far2 = (h, w, d) => [B(w, d, 0, h * .66), B(w * .6, d * .6, h * .66, h)];
   const unit = {}; for (const n of [3, 4, 8]) unit[n] = Array.from({ length: n }, (_, i) => { const a = (i + .5) / n * Math.PI * 2, k = 1 / Math.cos(Math.PI / n); return [Math.cos(a) * k, Math.sin(a) * k]; });
 
+  const SIGNS = [];                                                          // filled with lettering by ui.js
+
   // ---- the Nightjar: a black bat-winged jet. Built from wing stations [x, leading edge z, trailing edge z]; nose is +z
   const JET = (() => {
     const f = [], W = [[0, 3.6, -6.4], [1.5, 4, -3.5], [2.7, 4.6, -5.6], [3.8, 5, -2.9], [5.1, 5, -2.5], [6.5, 4.6, -5], [7.6, 3.9, -2.2], [9, 2.5, -1.7], [10.2, .3, -2.9], [10.9, -4.9, -5]];
@@ -59,7 +61,7 @@ const DS = (() => {
 
   // ---- the island: wide avenues, short cross streets, rivers either side, looping north for ever
   const hash = (x, z, k) => { let n = Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(k, 1274126177) | 0; n = Math.imul(n ^ n >>> 13, 1274126177); return ((n ^ n >>> 16) >>> 0) / 4294967296; };
-  const AVE = 76, ST = 40, LOOP = 56, mod = (a, n) => (a % n + n) % n;
+  const AVE = 100, ST = 50, LOOP = 56, mod = (a, n) => (a % n + n) % n;
   const RIVER = [[-11, -7], [7, 11]], PARK = [-2, 2, 34, 46], BRIDGE = 2;
   const zone = (cx, cz) => { const z = mod(cz, LOOP); if (cx >= -11 && cx < -7 || cx >= 7 && cx < 11) return 'river'; if (cx < -11 || cx >= 11) return 'borough'; if (cx >= PARK[0] && cx < PARK[1] && z >= PARK[2] && z < PARK[3]) return 'park'; return z < 9 ? 'downtown' : z < 16 ? 'village' : z < 34 ? 'midtown' : 'uptown'; };
   const SIGHTS = { '-1,18': 4, '1,24': 5, '0,14': 6 };
@@ -105,7 +107,17 @@ const DS = (() => {
           const px = x + .5 - a[0], py = Yc - a[1], w1 = (px * (c[1] - a[1]) - (c[0] - a[0]) * py) / d, w2 = ((b[0] - a[0]) * py - px * (b[1] - a[1])) / d, w0 = 1 - w1 - w2;
           const iz = a[2] * w0 + b[2] * w1 + c[2] * w2, i = y * s.w + x; if (iz <= s.z[i]) continue; s.z[i] = iz; s.id[i] = idNow;
           const z = 1 / iz, L = (a[5] * w0 + b[5] * w1 + c[5] * w2) * z; let R, G, B, fg = Math.min(31, z / fogFar * 32 | 0) / 31; fg = fg * (2 - fg) * (o.fogMax || 1);
-          if (mat === 9) {                                                   // avenue: headlights one way, tail lights the other
+          if (mat === 10) {                                                  // shopfront: lit panes, pillars and a coloured fascia
+            const u = mod((a[3] * w0 + b[3] * w1 + c[3] * w2) * z, 9), v = -(a[4] * w0 + b[4] * w1 + c[4] * w2) * z, lit = v < 4.6 && v > .7 && u > .9 && mod(u, 2.7) > .35, band = v > 5 && v < 6.6, e = lit ? N.win : band ? col : N.wall;
+            R = e[0]; G = e[1]; B = e[2]; if (lit || band) fg *= .4; if (lit && v < 2.2 && mod(u * 3 | 0, 3) === 1) { R *= .45; G *= .4; B *= .4; }
+          } else if (mat === 11) {                                           // neon blade sign, lettered from the bitmap font
+            const u = (a[3] * w0 + b[3] * w1 + c[3] * w2) * z, v = (a[4] * w0 + b[4] * w1 + c[4] * w2) * z, w = SIGNS[sh], n = w.length, on = u < .09 || u > .91 || v < .03 || v > .97 || w[Math.floor((v - .04) / .92 * n)]?.[Math.floor(mod((v - .04) / .92 * n, 1) * 9 - 1)]?.[Math.floor(u * 7 - 1)], e = on ? col : N.wall; R = e[0]; G = e[1]; B = e[2]; if (on) fg *= .3;
+          } else if (mat === 12 || mat === 13) {                             // road: kerbs, lane dashes, crossings, wet shine
+            const u = (a[3] * w0 + b[3] * w1 + c[3] * w2) * z, v = (a[4] * w0 + b[4] * w1 + c[4] * w2) * z, half = mat === 12 ? 19 : 11, x = (u - .5) * 2 * half, ax = Math.abs(x), kerb = mat === 12 ? 12.5 : 7, m = mod(v, mat === 12 ? ST : AVE), edge = mat === 12 ? 9 : 18;
+            let k = ax > kerb ? .3 : ax > kerb - .5 ? .5 : .1; if (ax < kerb - 1) { if (Math.abs(m - edge) < 1.3 || Math.abs(m - (mat === 12 ? ST : AVE) + edge) < 1.3) k = mod(x, 2.4) < 1.3 ? .85 : .12; else if (z < 260 && m > edge + 3 && m < (mat === 12 ? ST : AVE) - edge - 3 && (mat === 12 ? Math.abs(ax - 4.1) < .22 && mod(v, 7) < 3.5 : ax < .25)) k = .75; else if (hash(x * .7 | 0, v * .35 | 0, 6) > .9) k = .26; }
+            const far = z > 150 && mat === 12 && ax < 7 && ax > 1 && mod(x > 0 ? v - o.t * 16 : v + o.t * 19, 13) < 2.6, e = far ? x > 0 ? N.glow : N.moon : N.fog; if (far) { k = 1; fg *= .4; }
+            R = N.wall[0] + (e[0] - N.wall[0]) * k; G = N.wall[1] + (e[1] - N.wall[1]) * k; B = N.wall[2] + (e[2] - N.wall[2]) * k;
+          } else if (mat === 9) {                                                   // avenue: headlights one way, tail lights the other
             const u = (a[3] * w0 + b[3] * w1 + c[3] * w2) * z, v = (a[4] * w0 + b[4] * w1 + c[4] * w2) * z, near = u < .5, p = mod(near ? v + o.t * 9 : v - o.t * 7, 7), on = p < 1.6 && Math.abs(near ? u - .26 : u - .74) < .13;
             const e = on ? near ? N.moon : N.glow : N.wall; R = e[0]; G = e[1]; B = e[2]; if (on) fg *= .5;
           } else if (mat === 8) {                                            // water: moonlit glints
@@ -123,15 +135,15 @@ const DS = (() => {
     }
     const glowAt = y => clamp(1 - y / 75, 0, 1) ** 2;
     function frustum(ox, oz, g) {
-      const [n, a, b, c, d, y0, y1, m, dx = 0, dz = 0] = g; ox += dx; oz += dz; const U = unit[n], S = U.map(([x, z]) => [ox + x * a, oz + z * b, ox + x * c, oz + z * d]), l0 = glowAt(y0), l1 = glowAt(y1), v0 = -y0 * .9, v1 = -y1 * .9;
+      const [n, a, b, c, d, y0, y1, m, dx = 0, dz = 0, col = null] = g; ox += dx; oz += dz; const U = unit[n], S = U.map(([x, z]) => [ox + x * a, oz + z * b, ox + x * c, oz + z * d]), l0 = glowAt(y0), l1 = glowAt(y1), v0 = -y0 * .9, v1 = -y1 * .9;
       for (let i = 0; i < n; i++) {
         const A = S[i], B = S[(i + 1) % n], mx = Math.cos((i + 1) / n * Math.PI * 2), mz = Math.sin((i + 1) / n * Math.PI * 2);
         const wx = (A[0] + B[0]) / 2 - cam.x, wz = (A[1] + B[1]) / 2 - cam.z; if (c === a && wx * mx + wz * mz >= 0) continue;
         const sh = clamp(mx * -.7 + mz * .55, 0, 1), wide = Math.hypot(A[0] - B[0], A[1] - B[1]) * 1.2;
         const P = [[A[0], y0, A[1], 0, v0, l0], [A[2], y1, A[3], 0, v1, l1], [B[2], y1, B[3], wide, v1, l1], [B[0], y0, B[1], wide, v0, l0]];
-        poly(P.map(p => [...view(p[0], p[1], p[2]), p[3], p[4], p[5]]), m, sh, null, true);
+        poly(P.map(p => [...view(p[0], p[1], p[2]), p[3], p[4], p[5]]), m, col && m === 3 ? .5 + sh * .4 : sh, col, true);
       }
-      if (c > 0 && cam.y > y1) poly(S.map(p => [...view(p[2], y1, p[3]), 0, 0, 0]), 1, .16, null, true);
+      if (c > 0 && cam.y > y1) poly(S.map(p => [...view(p[2], y1, p[3]), 0, 0, 0]), col && m === 3 ? 3 : 1, col && m === 3 ? 1 : .16, m === 3 ? col : null, true);
     }
     function craft(c, scale = 1, tint) {
       const Cy = Math.cos(c.yaw), Sy = Math.sin(c.yaw), Cp = Math.cos(c.pitch), Sp = Math.sin(c.pitch), Cr = Math.cos(c.roll), Sr = Math.sin(c.roll);
@@ -148,7 +160,11 @@ const DS = (() => {
     // flat ground strip between x0..x1, z0..z1
     const ground = (x0, x1, z0, z1, m, us, vs, y = 0) => poly([[x0, z0], [x0, z1], [x1, z1], [x1, z0]].map(([x, z]) => [...view(x, y, z), (x - x0) / us, z / vs, 0]), m, .1, null, true);
     const bar = (a, b, r) => poly([[a[0], a[1] - r, a[2]], [a[0], a[1] + r, a[2]], [b[0], b[1] + r, b[2]], [b[0], b[1] - r, b[2]]].map(p => [...view(...p), 0, 0, 0]), 1, .5, null, true);
-    return { frustum, craft, project, ground, bar, st };
+    const quad = (pts, m, sh, col) => poly(pts.map(([x, y, z, u = 0, v = 0]) => [...view(x, y, z), u, v, 0]), m, sh, col, true);
+    // sprite: a w x h world-size block standing at x, y, z, hidden behind anything nearer
+    const sprite = (x, y, z, w, h, c, a = 1) => { const p = project(x, y, z); if (!p) return; const k = F / p[2], X0 = Math.round(p[0] - w * k / 2), X1 = Math.max(X0 + 1, Math.round(p[0] + w * k / 2)), Y1 = Math.round(p[1]), Y0 = Math.min(Y1 - 1, Math.round(p[1] - h * k)), iz = 1 / p[2];
+      for (let j = Math.max(0, Y0); j < Math.min(s.h, Y1); j++) for (let i = Math.max(0, X0); i < Math.min(s.w, X1); i++) if (iz > s.z[j * s.w + i]) { if (a === 1) { put(s, i, j, c); } else if ((i + j) & 1) blend(s, i, j, c, a); } };
+    return { frustum, craft, project, ground, bar, quad, sprite, st };
   }
 
   // ---- sky: per-scanline gradient (HBlank), deco sunburst and stepped moon (one 2D layer), cloud bars (sprites)
@@ -189,9 +205,25 @@ const DS = (() => {
     const cx = Math.floor(cam.x / AVE), cz = Math.floor(cam.z / ST), Rx = Math.ceil(fogFar / AVE), Rz = Math.ceil(fogFar / ST), z0 = cam.z - fogFar, z1 = cam.z + fogFar, tan = s.w / 2 / cam.f;
     const see = (x, z, r) => { const dx = x - cam.x, dz = z - cam.z, f = dx * sy + dz * cy; return f > -r && f < fogFar && Math.abs(dx * cy - dz * sy) < Math.max(f, 0) * tan + r + 8 ? f : -1; };
     for (const [a, b] of RIVER) P.ground(a * AVE, b * AVE, z0, z1, 8, 7, 3);
-    for (let i = cx - 4; i <= cx + 5; i++) if (i > -7 && i < 7) P.ground(i * AVE - 5, i * AVE + 5, z0, z1, 9, 10, 1, .4);
+    const low = cam.y < 95, near = 230;
+    for (let j = cz - 5; j <= cz + 6; j++) if (low) P.quad([[-700, .2, j * ST - 11, 0, -700], [700, .2, j * ST - 11, 0, 700], [700, .2, j * ST + 11, 1, 700], [-700, .2, j * ST + 11, 1, -700]], 13, .1);
+    for (let i = cx - 4; i <= cx + 5; i++) if (i > -7 && i < 7) P.quad([[i * AVE - 19, .4, z0, 0, z0], [i * AVE - 19, .4, z1, 0, z1], [i * AVE + 19, .4, z1, 1, z1], [i * AVE + 19, .4, z0, 1, z0]], 12, .1);
+    if (low) for (let i = cx - 1; i <= cx + 2; i++) if (i > -7 && i < 7) {
+      const X = i * AVE;
+      for (const d of [-1, 1]) for (let k = -6; k <= 6; k++) {              // traffic: yellow cabs and dark sedans in both directions
+        const sp = d < 0 ? -19 : 16, slot = Math.floor((cam.z - t * sp) / 34) + k, Z = slot * 34 + t * sp + hash(slot, i, 11) * 16, lane = X + d * (hash(slot, i, 12) < .5 ? 2.2 : 6.4); if (hash(slot, i + d * 9, 13) < .25 || see(lane, Z, 6) < 0 || Math.abs(Z - cam.z) > near) continue;
+        const cab = hash(slot, i, 14) < .55, col = cab ? mix(N.win, N.moon, .15) : mix(N.wall, N.fog, .4);
+        P.frustum(lane, Z, [4, 1.35, 3.3, 1.35, 3.3, .7, 1.8, 3, 0, 0, col]); P.frustum(lane, Z, [4, 1.2, 1.8, .95, 1.2, 1.8, 2.9, 3, 0, 0, mix(col, N.wall, .5)]);
+        for (const e of [-.85, .85]) { P.sprite(lane + e, 1, Z - 3.4, .55, .55, d > 0 ? N.glow : N.moon); if (d < 0) P.sprite(lane + e, .45, Z - 5, .7, .3, N.moon, .5); }
+        if (cab) P.sprite(lane, 2.9, Z, .9, .45, N.moon);
+      }
+      for (let j = cz - 3; j <= cz + 4; j++) for (const d of [-1, 1]) {       // corner lamps
+        const Z = j * ST + 13, q = zone(d < 0 ? i - 1 : i, j); if (q === 'river' || see(X + d * 13.5, Z, 6) < 0) continue;
+        P.quad([[X + d * 13.5, .4, Z], [X + d * 13.5, 9, Z], [X + d * 13.8, 9, Z], [X + d * 13.8, .4, Z]], 3, .5, N.fog); P.quad([[X + d * 13.5, 9, Z], [X + d * 11, 9.6, Z], [X + d * 11, 9.9, Z], [X + d * 13.5, 9.4, Z]], 3, .5, N.fog); P.sprite(X + d * 11, 9, Z, 1.3, .7, N.moon);
+      }
+    }
     for (let l = Math.floor(z0 / ST / LOOP) - 1; l <= Math.ceil(z1 / ST / LOOP); l++) {
-      const pz = (l * LOOP + PARK[2]) * ST; if (pz < z1 && pz + 480 > z0) { P.ground(PARK[0] * AVE + 6, PARK[1] * AVE - 6, pz, (l * LOOP + PARK[3]) * ST, 1, 1, 1, .6); P.ground(-60, 40, pz + 190, pz + 300, 8, 7, 3, 1); }
+      const pz = (l * LOOP + PARK[2]) * ST; if (pz < z1 && pz + 480 > z0) { P.ground(PARK[0] * AVE + 6, PARK[1] * AVE - 6, pz, (l * LOOP + PARK[3]) * ST, 1, 1, 1, .6); P.ground(-70, -26, pz + 190, pz + 330, 8, 7, 3, 1); }
       const bz = (l * LOOP + BRIDGE + .5) * ST; if (bz < z0 || bz > z1) continue;
       for (const [a, b] of RIVER) { const xa = a * AVE - 20, xb = b * AVE + 20, L = xb - xa, T = [xa + L * .27, xb - L * .27];         // suspension bridge
         P.frustum((xa + xb) / 2, bz, [4, L / 2, 5, L / 2, 5, 22, 25, 1]);
@@ -200,7 +232,20 @@ const DS = (() => {
     }
     for (let i = -Rx; i <= Rx; i++) for (let j = -Rz; j <= Rz; j++) { if (see((cx + i + .5) * AVE, (cz + j + .5) * ST, 40) < 0) continue; for (const b of lots(cx + i, cz + j, o)) { const f = see(b[0], b[1], 20); if (f >= 0) list.push([f, b]); } }
     list.sort((a, b) => a[0] - b[0]);
-    for (const [f, [x, z, w, d, h, k]] of list) { if (P.st.verts > 5450) break; for (const g of (k > 3 ? KIT[k] : f > fogFar * .55 ? h > 70 ? far2 : box1 : KIT[k])(h, w, d)) P.frustum(x, z, g); }
+    for (const [f, [x, z, w, d, h, k]] of list) { if (P.st.verts > 5350) break; for (const g of (k > 3 ? KIT[k] : f > fogFar * .55 ? h > 70 ? far2 : box1 : KIT[k])(h, w, d)) P.frustum(x, z, g);
+      if (low && f < near && k < 6) { const j = Math.round(z / ST), tone = [N.glow, N.moon, N.win, mix(N.fog, N.moon, .5)], c1 = tone[hash(x | 0, j, 21) * 4 | 0], side = mod(x, AVE) < AVE / 2 ? -1 : 1;
+        P.frustum(x, z, [4, w + .3, d + .3, w + .3, d + .3, 0, 7.4, 10, 0, 0, c1]);
+        if (f < 190 && hash(x | 0, j, 22) < .62) { const X = x + side * (w + .3), id = hash(x | 0, j, 23) * SIGNS.length | 0, H = SIGNS[id]?.length * 3.1 || 9, Z = z + (hash(x | 0, j, 24) - .5) * d, xs = side > 0 ? [X, X + 3.6] : [X - 3.6, X], c2 = tone[hash(x | 0, j, 25) * 3 | 0]; if (SIGNS[id]) P.quad([[xs[0], 9, Z, cam.z < Z ? 0 : 1, 1], [xs[0], 9 + H, Z, cam.z < Z ? 0 : 1, 0], [xs[1], 9 + H, Z, cam.z < Z ? 1 : 0, 0], [xs[1], 9, Z, cam.z < Z ? 1 : 0, 1]], 11, id, c2); } }
+    }
+    if (low) {                                                                 // sprites: people under umbrellas, manhole steam, park trees
+      for (let i = cx - 1; i <= cx + 2; i++) if (i > -7 && i < 7) for (const d of [-1, 1]) for (let k = -14; k <= 14; k++) {
+        const sp = (hash(k & 7, i, 31) - .5) * 5, slot = Math.floor((cam.z - t * sp) / 8) + k, Z = slot * 8 + t * sp + hash(slot, i, 32) * 5, X = i * AVE + d * (14.6 + hash(slot, i, 33) * 2.8), q = zone(d < 0 ? i - 1 : i, Math.floor(Z / ST)); if (hash(slot, i + d * 5, 34) < .35 || q === 'river' || see(X, Z, 2) < 0 || Math.abs(Z - cam.z) > 105) continue;
+        const bob = Math.abs(Math.sin(t * 6 + slot)) * .12, coat = mix(N.wall, N.fog, hash(slot, i, 35) * .5); P.sprite(X, .4, Z, .75, 1.7 + bob, coat); P.sprite(X, 2.1 + bob, Z, .5, .5, mix(N.moon, N.wall, .35));
+        if (o.rain > .05 && hash(slot, i, 36) < .75) { const c = [N.glow, N.win, N.moon, N.wall][hash(slot, i, 37) * 4 | 0]; P.sprite(X, 2.75 + bob, Z, 1.9, .3, c); P.sprite(X, 3.05 + bob, Z, 1.2, .3, c); }
+      }
+      for (let i = cx; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 4; j++) if (i > -7 && i < 7 && hash(i, j, 41) < .45) for (let k = 0; k < 7; k++) { const a = (t * .35 + k / 7) % 1; P.sprite(i * AVE + 9 + Math.sin(k * 2.4 + t) * a * 2.5, .5 + a * 13, j * ST + 4, 1.5 + a * 4.5, 1.4 + a * 2.6, N.moon, .3 * (1 - a)); }
+    }
+    for (let i = Math.max(PARK[0], cx - 2); i <= Math.min(PARK[1] - 1, cx + 2); i++) for (let j = cz - 5; j <= cz + 5; j++) if (low && zone(i, j) === 'park') for (let k = 0; k < 4; k++) { const X = (i + .24 + hash(i * 4 + k, j, 51) * .52) * AVE, Z = (j + hash(i * 4 + k, j, 52)) * ST; if (see(X, Z, 6) < 0 || P.st.verts > 5500) continue; const H = 9 + hash(i * 4 + k, j, 53) * 7, c = mix(N.wall, N.fog, .45); P.frustum(X, Z, [4, .5, .5, .4, .4, 0, H * .4, 3, 0, 0, N.wall]); P.frustum(X, Z, [4, 3.4, 3.4, .6, .6, H * .3, H, 3, 0, 0, c]); }
     for (const c of crafts) {
       const W = P.craft(c, .8, c.tint), len = 5 + (c.boost || 0) * 26;
       for (const e of [-2.3, 2.3]) for (let k = 0; k < 30; k++) { const p = P.project(...W([e, .8, -4.8 - k / 30 * len])); if (p) for (let w = 0; w < 3; w++) blend(s, p[0] + w - 1, p[1], mix(N.moon, N.win, k / 30), .85 * (1 - k / 30)); }
@@ -231,5 +276,5 @@ const DS = (() => {
     }
     for (let i = 0; i < W * H; i++) { const c = out[i] ? PAPER : INK; s.px[i * 4] = c[0]; s.px[i * 4 + 1] = c[1]; s.px[i * 4 + 2] = c[2]; }
   }
-  return { NIGHTS, PARTS, AVE, ST, LOOP, RIVER, PARK, BRIDGE, zone, lots, mod, screen, put, blend, mix, clamp, hash, world, part, onebit, INK, PAPER };
+  return { NIGHTS, PARTS, AVE, ST, LOOP, RIVER, PARK, BRIDGE, zone, lots, mod, screen, put, blend, mix, clamp, hash, world, part, onebit, INK, PAPER, SIGNS };
 })();

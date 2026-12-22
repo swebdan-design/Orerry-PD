@@ -2,6 +2,7 @@
 const UI = (() => {
   const { put, blend, mix, clamp } = DS;
   const G = {}; '0 3E5149453E|1 00427F4000|2 4261514946|3 2141454B31|4 1814127F10|5 2745454539|6 3C4A494930|7 0171090503|8 3649494936|9 064949291E|A 7E1111117E|B 7F49494936|C 3E41414122|D 7F4141221C|E 7F49494941|F 7F09090901|G 3E4149497A|H 7F0808087F|I 00417F4100|J 2040413F01|K 7F08142241|L 7F40404040|M 7F020C027F|N 7F0408107F|O 3E4141413E|P 7F09090906|Q 3E4151215E|R 7F09192946|S 4649494931|T 01017F0101|U 3F4040403F|V 1F2040201F|W 3F4038403F|X 6314081463|Y 0708700807|Z 6151494543|- 0808080808|: 0036360000|. 0060600000|/ 2010080402|+ 08083E0808'.split('|').forEach(l => G[l[0]] = l.slice(2).match(/../g).map(h => parseInt(h, 16)));
+  for (const w of ['HOTEL', 'BAR', 'DINER', 'JAZZ', 'PIZZA', 'DELI', 'LOANS']) DS.SIGNS.push([...w].map(ch => Array.from({ length: 7 }, (_, j) => G[ch].map(b => b >> j & 1))));
   const width = t => t.length * 6 - 1;
   const text = (s, t, x, y, c, al = 0) => { t = String(t).toUpperCase(); x -= al * width(t) | 0; for (const ch of t) { const g = G[ch]; if (g) g.forEach((b, i) => { for (let j = 0; j < 7; j++) if (b >> j & 1) put(s, x + i, y + j, c); }); x += 6; } };
   const rect = (s, x, y, w, h, c) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) put(s, x + i, y + j, c); };
@@ -28,7 +29,7 @@ const UI = (() => {
 
   function fly(s, N, g) { const k = frame(s, N); const { x, z, yaw, y: alt, speed, throttle, way, o, st } = g;
     panel(s, 56, 6, 144, 128, k.deep, k.cream, k.mid);
-    const M = .2, cx = 128, cy = 70, { AVE, ST, LOOP, zone } = DS, px = X => cx + (X - x) * M, py = Z => cy - (Z - z) * M, bx = Math.floor(x / AVE), bz = Math.floor(z / ST);
+    const M = g.M, cx = 128, cy = 70, { AVE, ST, LOOP, zone } = DS, px = X => cx + (X - x) * M, py = Z => cy - (Z - z) * M, bx = Math.floor(x / AVE), bz = Math.floor(z / ST);
     const cut = (X0, Y0, X1, Y1, c) => { for (let Y = Math.max(11, Math.round(Y0)); Y < Math.min(130, Math.round(Y1)); Y++) for (let X = Math.max(61, Math.round(X0)); X < Math.min(196, Math.round(X1)); X++) put(s, X, Y, c); };
     for (let i = -6; i <= 6; i++) for (let j = -9; j <= 9; j++) { const q = zone(bx + i, bz + j), X = (bx + i) * AVE, Z = (bz + j) * ST; if (q === 'river' || q === 'park') cut(px(X), py(Z + ST), px(X + AVE), py(Z), q === 'river' ? N.sky : mix(k.deep, k.dim, .55)); else for (const l of DS.lots(bx + i, bz + j, o)) cut(px(l[0] - l[2]), py(l[1] + l[3]), px(l[0] + l[2]), py(l[1] - l[3]), l[4] > alt - 8 ? k.hot : mix(k.deep, k.dim, .22 + l[4] / 300)); }
     { const bZ = (Math.round((z / ST - DS.BRIDGE) / LOOP) * LOOP + DS.BRIDGE + .5) * ST; for (const [a, b] of DS.RIVER) cut(px(a * AVE), py(bZ) - 1, px(b * AVE), py(bZ) + 1, k.cream); }
@@ -36,7 +37,7 @@ const UI = (() => {
     const R = (a, b) => [cx + a * Math.cos(yaw) + b * Math.sin(yaw), cy + a * Math.sin(yaw) - b * Math.cos(yaw)]; const A = R(0, 7), B = R(-5, -5), D = R(5, -5), E = R(0, -2); for (let t = 0; t <= 1; t += .1) { line(s, ...A, B[0] + (E[0] - B[0]) * t, B[1] + (E[1] - B[1]) * t, k.cream); line(s, ...A, D[0] + (E[0] - D[0]) * t, D[1] + (E[1] - D[1]) * t, k.cream); }
     // altimeter: a skyscraper that fills
     const fill = clamp(alt / 220, 0, 1); for (let j = 0; j < 118; j++) { const w = j < 60 ? 14 : j < 88 ? 10 : j < 104 ? 6 : 1, on = j / 118 < fill; for (let i = -w; i <= w; i++) put(s, 28 + i, 134 - j, Math.abs(i) === w ? k.cream : on ? (i & 3 ? k.hot : k.mid) : k.deep); }
-    text(s, 'Alt', 28, 140, k.dim, .5); text(s, Math.round(alt), 28, 150, k.cream, .5);
+    rect(s, 13, 135, 31, 2, g.street ? k.cream : k.mid); text(s, g.street ? 'Street' : 'Alt', 28, 140, g.street ? k.cream : k.dim, .5); text(s, Math.round(alt), 28, 150, k.cream, .5);
     // throttle: drag with the stylus
     panel(s, 216, 14, 24, 120, k.deep, k.cream, k.mid); for (let i = 0; i < 9; i++) line(s, 222, 24 + i * 12, 233, 24 + i * 12, k.mid); const ty = 118 - throttle * 94 | 0; rect(s, 212, ty, 32, 9, k.cream); rect(s, 212, ty + 4, 32, 1, k.hot);
     text(s, 'Speed', 228, 140, k.dim, .5); text(s, Math.round(speed * 2.2), 228, 150, k.cream, .5);
