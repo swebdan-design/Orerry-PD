@@ -1218,14 +1218,19 @@ static void set_change(int row, int d)
     settings_t *s = &U.set;
     row -= 2;
     switch (row) {
-    case 0: s->bpm = (uint8_t)orr_clampf((float)(s->bpm + d), 60, 90); break;
+    case 0: s->bpm = (uint8_t)orr_clampf((float)(music_view(U.M)->bpm + d), 60, 90); break;   /* from what is playing */
     case 1: s->momlen_10 = (uint8_t)orr_clampf((float)(s->momlen_10 + d), 12, 24); break;
     case 2: s->tilt = !s->tilt; break;
     case 3: s->mic = !s->mic; break;
     case 4: s->speaker = (uint8_t)((s->speaker + 3 + d) % 3); break;
     default: return;
     }
-    settings_apply();
+    switch (row) {                                   /* only what changed: the rest stays put */
+    case 0: post(CMD_BPM, s->bpm, 0, 0, 0, 0); break;
+    case 1: post(CMD_MOMLEN, s->momlen_10 * 10, 0, 0, 0, 0); break;
+    case 4: post(CMD_SPEAKER, speaker_active(), 0, 0, 0, 0); break;
+    default: break;
+    }
     U.pending_settings = 1;
 }
 
@@ -1261,7 +1266,7 @@ static void settings_draw(void)
         switch (i) {
         case 0: snprintf(v, sizeof v, "%s", vw->scene >= 0 ? "A: SCENE FROM THE TOP" : "A: FROM THE TOP"); break;
         case 1: snprintf(v, sizeof v, "%s", vw->stopped ? "STOPPED" : "A"); break;
-        case 2: snprintf(v, sizeof v, "%d BPM", U.set.bpm); break;
+        case 2: snprintf(v, sizeof v, "%d BPM", vw->bpm); break;
         case 3: snprintf(v, sizeof v, "%d S", U.set.momlen_10 * 10); break;
         case 4: snprintf(v, sizeof v, "%s", U.set.tilt ? "ON" : "OFF"); break;
         case 5: snprintf(v, sizeof v, "%s", U.set.mic ? "ON" : "OFF"); break;

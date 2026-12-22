@@ -48,6 +48,7 @@ typedef struct {
     float    momentum, detune, angle, tune;
     float    wander, wander_v;
     float    die;               /* frames left of the fade-out               */
+    float    frac, slip;        /* the loop's true length less nframes; error so far */
     chan_t   ch;
     ring_frame_t f[ORR_MAX_RING_FRAMES];
     int16_t  sample[ORR_SAMPLE_LEN];
@@ -125,6 +126,8 @@ struct music {
     float end_fade;
     int   ended;
     int   stopped;
+    uint8_t gen_mine[ORR_GENS], drums_mine, drums_saved;
+    int   drift_evolved;          /* for the tests */   /* the player took these over from the scene */
     /* exchange */
     piece_t stage;
     volatile int stage_ready;
@@ -287,6 +290,11 @@ static void ring_from(music_t *m, int i, const ring_frame_t *f, int n, int bars,
     r->nframes = n; r->bars = (uint8_t)bars; r->pos = 0;
     r->momentum = mo; r->detune = 0; r->angle = 0; r->tune = 0;
     r->wander = 0; r->wander_v = 0;
+    /* a bar is 7200/bpm frames, rarely whole: the remainder is made up one
+     * held frame at a time, so the ring stays on the beat without retiming */
+    r->frac = (float)bars * 7200.0f / (float)(m->bpm > 0 ? m->bpm : 72) - (float)n;
+    if (r->frac < 0.0f || r->frac >= (float)bars) r->frac = 0.0f;
+    r->slip = r->frac; r->has_sample = 0;
     r->used = 1; r->dying = 0; r->dubbing = 0; r->authored = 0;
     r->ch.v = NULL; r->ch.deg = -1;
 }
@@ -458,12 +466,13 @@ static void gen_drift(music_t *m)
         m->drift_v = NULL;
         return;
     }
-    int step = m->drift_step;
+    int step = (int)((m->tick16 / 2) % NUM_STEPS);     /* on the bar, whenever DRIFT came on */
     m->drift_step = (step + 1) % NUM_STEPS;
     if (step == 0 && m->tick16 % 128 == 0) {        /* every eight bars: DRIFT evolves */
         pattern_t nxt;
         corr_mutate(&nxt, &m->drift_p, NULL, &m->drift_g, EVO_DRIFT, 4, (uint16_t)orr_rand(&m->rng));
         m->drift_p = nxt;
+        m->drift_evolved++;
     }
     uint8_t fl = m->drift_p.flags[step];
     int type = fl & STEP_TYPE_MASK;
@@ -828,7 +837,8 @@ static void rings_frame(music_t *m)
         chan_frame(m, &r->ch, i, fr->deg, fr->oct, e, fr->flags & 1,
                    mom_gain(r->momentum), 0.25f + 0.75f * r->momentum, cents,
                    r->has_sample ? r->sample : NULL);
-        if (++r->pos >= r->nframes) r->pos = 0;
+        if (r->pos == r->nframes - 1 && r->slip >= 1.0f) r->slip -= 1.0f;   /* hold the last frame till caught up */
+        else if (++r->pos >= r->nframes) { r->pos = 0; r->slip += r->frac; }
         r->angle += ORR_TAU * r->momentum / (float)r->nframes;
         if (r->angle > ORR_TAU) r->angle -= ORR_TAU;
     }
@@ -849,12 +859,14 @@ static void album_mix(music_t *m, int on)
     m->drum_trim = on ? 0.17f : 1.0f;
 }
 
-static void scene_load(music_t *m, int idx)
+static void scene_load(music_t *m, int idx, int keep_mine)
 {
     if (idx < 0 || idx >= ORR_SCENES) return;
     const scene_t *s = &orr_scenes[idx];
     for (int i = 0; i < ORR_RINGS; i++) ring_clear(m, i);
     m->drums_on = 0;                                /* only SYZYGY has drums, from drums_in */
+    if (!keep_mine) { memset(m->gen_mine, 0, sizeof m->gen_mine); m->drums_mine = 0; }
+    else if (m->drums_mine) m->drums_on = m->drums_saved;
     if (s->drums) memcpy(m->drums, s->drums, sizeof m->drums);
     m->key = s->key; m->scale = s->scale; m->bpm = s->bpm;
     m->dsp.dly_time_s = m->dly_beats * 60.0f / (float)m->bpm;
@@ -869,6 +881,7 @@ static void scene_load(music_t *m, int idx)
     m->scene = (int8_t)idx;
     album_mix(m, 1);
     m->scene_t = 0;
+    m->tick16 = 0; m->s16_left = 0;                 /* the rings start on the bar */
     memset(&m->chord, 0, sizeof m->chord);
     piece_new(m);
     m->end_fade = 1.0f; m->ended = 0; m->idle = 0;
@@ -880,7 +893,7 @@ static void scene_frame(music_t *m)
     const scene_t *s = &orr_scenes[m->scene];
     float prev = m->scene_t;
     m->scene_t += 1.0f / ORR_FPS;
-    if (s->drums) m->drums_on = m->scene_t >= (float)s->drums_in && m->scene_t < (float)s->drums_out;
+    if (s->drums && !m->drums_mine) m->drums_on = m->scene_t >= (float)s->drums_in && m->scene_t < (float)s->drums_out;
     if (!s->nkeys) return;
     /* densities follow the arc, interpolated between keyframes */
     int k = 0;
@@ -890,6 +903,7 @@ static void scene_frame(music_t *m)
     float t = b->sec > a->sec ? (m->scene_t - a->sec) / (float)(b->sec - a->sec) : 0.0f;
     t = orr_clampf(t, 0, 1);
     for (int g = 0; g < ORR_GENS; g++) {
+        if (m->gen_mine[g]) continue;                      /* the player's, from TANK */
         if (g >= ORR_SCENE_GENS) { m->gen_on[g] = 0; continue; }   /* scenes script the first five */
         if (a->dens[g] < 0 && b->dens[g] < 0) { m->gen_on[g] = 0; continue; }
         float da = a->dens[g] < 0 ? 0 : a->dens[g], db = b->dens[g] < 0 ? 0 : b->dens[g];
@@ -1014,7 +1028,7 @@ static void do_cmd(music_t *m, const cmd_t *c)
             m->drums[c->a][c->b] = (uint8_t)c->c;
         return;
     }
-    if (c->cmd == CMD_DRUMS_ON) { m->drums_on = c->a != 0; return; }
+    if (c->cmd == CMD_DRUMS_ON) { m->drums_on = c->a != 0; m->drums_mine = 1; return; }
     if (c->cmd == CMD_DRUM_PRESET) {
         if (c->a >= 0 && c->a < DR_PRESETS) memcpy(m->drums, drum_presets[c->a], sizeof m->drums);
         return;
@@ -1070,9 +1084,9 @@ static void do_cmd(music_t *m, const cmd_t *c)
         m->tilt_x = orr_clampf(c->f, -1, 1); m->tilt_y = orr_clampf(c->g, -1, 1);
         m->dsp.dly_fb = orr_clampf(m->fb_base + 0.1f * m->tilt_y, 0.0f, 0.8f);
         break;
-    case CMD_GEN_ON: if (c->a >= 0 && c->a < ORR_GENS) m->gen_on[c->a] = (uint8_t)(c->b != 0); break;
-    case CMD_GEN_DENS: if (c->a >= 0 && c->a < ORR_GENS) m->gen_dens[c->a] = (uint8_t)orr_clampf((float)c->b, 0, 10); break;
-    case CMD_SCENE: m->stopped = 0; scene_load(m, c->a); break;
+    case CMD_GEN_ON: if (c->a >= 0 && c->a < ORR_GENS) { m->gen_on[c->a] = (uint8_t)(c->b != 0); m->gen_mine[c->a] = 1; } break;
+    case CMD_GEN_DENS: if (c->a >= 0 && c->a < ORR_GENS) { m->gen_dens[c->a] = (uint8_t)orr_clampf((float)c->b, 0, 10); m->gen_mine[c->a] = 1; } break;
+    case CMD_SCENE: m->stopped = 0; scene_load(m, c->a, 0); break;
     case CMD_TRANSPORT:
         if (!c->a) {                                 /* stop: every voice rings out */
             m->stopped = 1;
@@ -1080,7 +1094,7 @@ static void do_cmd(music_t *m, const cmd_t *c)
             m->drums_on = 0;
         } else {                                     /* start from the top, mix kept */
             m->stopped = 0;
-            if (m->scene >= 0) scene_load(m, m->scene);
+            if (m->scene >= 0) { m->drums_saved = (uint8_t)m->drums_on; scene_load(m, m->scene, 1); }   /* TANK takeovers kept */
             else for (int i = 0; i < ORR_RINGS; i++) m->ring[i].pos = 0;
             m->end_fade = 1.0f; m->ended = 0; m->idle = 0;
         }
@@ -1108,6 +1122,7 @@ static void do_cmd(music_t *m, const cmd_t *c)
 static void control_frame(music_t *m)
 {
     m->frame++;
+    if (m->stopped) goto snapshot;                  /* STOP: time stands still, the screen doesn't */
     m->lfo_ph += m->lfo_hz / ORR_FPS; if (m->lfo_ph >= 1.0f) m->lfo_ph -= 1.0f;
     live_frame(m);
     rings_frame(m);
@@ -1136,6 +1151,7 @@ static void control_frame(music_t *m)
     }
 
     /* the screen's snapshot */
+snapshot:;
     view_t *v = &m->view;
     for (int i = 0; i < ORR_RINGS; i++) {
         ring_t *r = &m->ring[i];
@@ -1263,7 +1279,7 @@ static void engine_render(music_t *m, int16_t *L, int16_t *R, int n)
         done += len;
         m->frame_left -= len;
         m->s16_left -= (float)len;
-        if (m->frame_left <= 0) { m->frame_left += ORR_ENG_FRAME; if (!m->stopped) control_frame(m); }
+        if (m->frame_left <= 0) { m->frame_left += ORR_ENG_FRAME; control_frame(m); }
     }
 }
 
@@ -1301,5 +1317,18 @@ void music_render(music_t *m, int16_t *L, int16_t *R, int n)
             if (done < n) { L[done] = od[0]; if (R) R[done] = od[1]; done++; }
             else { up_odd[0] = od[0]; up_odd[1] = od[1]; up_pend = 1; }
         }
+    }
+}
+
+/* for the host tests: what the view does not show */
+int music_debug(const music_t *m, int what, int i)
+{
+    switch (what) {
+    case 0: return m->ring[i].pos;
+    case 1: return m->drift_evolved;
+    case 2: return (int)m->tick16;
+    case 3: return m->ring[i].has_sample;
+    case 4: return m->ring[i].nframes;
+    default: return 0;
     }
 }

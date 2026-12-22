@@ -142,6 +142,17 @@ Synth Centric: two rings, full stop. The album scenes now load at most two rings
 * **The album mix** sits under the player's mixer (`album_mix`, on while a scene is loaded): the rings +10 dB, MOTE's bells −10 dB, ORBIT −6, DRIFT −4, CHIME −5, ECHO +4, the drums −15. `dsp.warm` makes notes started in a scene slower and warmer: bells swell in over 180 ms and ring 3.2 s, plucks and the acid line open far less, ECHO is darker, and the master gets a warm top (about 2.8 kHz) and more reverb. Each scene then has a level trim, measured, so all nine play at −22 dB average (within 0.2 dB). The musical content is unchanged.
 * **START / STOP** in SETTINGS (`CMD_TRANSPORT`). STOP freezes the clock (no sixteenths, no control frames) and releases every voice over 1.5 s; the effects keep running so tails ring out. START reloads the scene, keeping the mixer and sound settings, or rewinds the player's rings.
 
+## Build 14: review fixes
+
+From a review in a separate session; each has a regression test in `test_review_fixes`.
+
+* **Rings stay on the beat.** A bar is 7200/bpm control frames, a whole number only at 60, 72, 75, 80 and 90 BPM, so loops ran short and crept ahead of the sixteenth clock (2.5 s by 5:30 in SYZYGY). Each ring now keeps its loop's true length: the remainder is made up by holding its last frame, so it stays within a frame of the bar line at any tempo. Its tempo and notes are unchanged. Scenes also reset the sixteenth clock, so their rings start on the bar.
+* **DRIFT evolves in the album.** Its step now follows the bar clock, so its every-eight-bars evolution actually lines up.
+* **TANK changes during a scene stick.** A generator, or DRUMS, the player changes is theirs until another scene loads; START keeps them.
+* **SETTINGS changes only what you change.** Changing SPEAKER no longer resets the tempo to the saved one (and no longer floods the command queue); TEMPO shows and steps from what is playing.
+* **A new recording doesn't inherit the replaced ring's mic sample.**
+* STOP keeps the screen alive (its snapshot no longer stops with the clock).
+
 ## CPU estimate without hardware (tools/arm_cost.py)
 
 The engine built with the SDK's device flags, run under qemu-arm with instruction tracing (ETCH CRANK's method), steady state per second of audio. Instructions are exact; cycles per instruction on the Playdate (code and data in SDRAM behind small caches) are not, so the share of the 168 MHz core is given at CPI 1.0 / 1.5 / 2.5.

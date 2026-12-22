@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <string.h>
 #include "music.h"
 #include "harmony.h"
 #include "save.h"
@@ -345,6 +346,87 @@ static void test_expansion(void)
     CHECK(drones > 0 && changed == drones, "SYNTH changes a sounding ring (%d of %d)", changed, drones);
 }
 
+static int scene_index(const char *name)
+{
+    for (int i = 0; i < ORR_SCENES; i++) if (!strcmp(orr_scenes[i].name, name)) return i;
+    return 0;
+}
+
+/* review fixes, build 14 */
+static void test_review_fixes(void)
+{
+    music_t *m = music_get();
+    /* 1. a ring stays on the sixteenth clock, at any tempo: after 5.5 min its
+     *    loop starts within a frame of a bar line */
+    const char *names[] = { "SYZYGY", "REGOLITH", "TIDAL LOCK", "BINARY", "ACCRETION" };
+    for (int k = 0; k < 5; k++) {
+        music_init(m, 7);
+        int sc = scene_index(names[k]);
+        post(m, CMD_SCENE, sc, 0, 0, 0);
+        int bpm = orr_scenes[sc].bpm, bars = orr_scenes[sc].ring[0].bars;
+        int worst = 0;
+        for (int f = 1; f < 330 * ORR_FPS; f++) {
+            post(m, CMD_ALBUM, 1, 0, 0, 0); post(m, CMD_INPUT, 0, 0, 0, 0);
+            frame(m);
+            if (music_view(m)->ring[0].used && !music_view(m)->ring[0].fading && music_debug(m, 0, 0) == 0) {   /* a wrap: how far from the loop's true start? */
+                double loop = (double)bars * 7200.0 / bpm, ph = fmod((double)f, loop);
+                int off = (int)(ph < loop / 2 ? ph : loop - ph);
+                if (f > ORR_FPS * 10 && off > worst) worst = off;
+            }
+        }
+        CHECK(worst <= 2, "%s ring 0 drifts %d frames from the bar", names[k], worst);
+    }
+    /* 1b. the scene starts on the bar */
+    music_init(m, 7); for (int i = 0; i < 37; i++) frame(m);
+    post(m, CMD_SCENE, 2, 0, 0, 0); frame(m);
+    CHECK(music_debug(m, 2, 0) <= 2, "scene starts on the bar (tick %d)", music_debug(m, 2, 0));
+    /* 2. DRIFT evolves in REGOLITH, whenever it is loaded */
+    for (int lead = 0; lead < 3; lead++) {
+        music_init(m, 11 + (uint32_t)lead);
+        for (int i = 0; i < lead * 23; i++) frame(m);
+        post(m, CMD_SCENE, scene_index("REGOLITH"), 0, 0, 0);
+        for (int f = 0; f < 300 * ORR_FPS; f++) { post(m, CMD_ALBUM, 1, 0, 0, 0); post(m, CMD_INPUT, 0, 0, 0, 0); frame(m); }
+        CHECK(music_debug(m, 1, 0) >= 4, "DRIFT evolved %d times in 5 min", music_debug(m, 1, 0));
+    }
+    /* 3. TANK edits survive the scene's arc; START keeps them, a new scene clears them */
+    music_init(m, 3);
+    post(m, CMD_SCENE, scene_index("ACCRETION"), 0, 0, 0); frame(m);
+    post(m, CMD_GEN_ON, GEN_RAIN, 1, 0, 0); post(m, CMD_GEN_DENS, GEN_MOTE, 10, 0, 0);
+    for (int f = 0; f < 120 * ORR_FPS; f++) frame(m);
+    CHECK(music_view(m)->gen_on[GEN_RAIN] && music_view(m)->gen_dens[GEN_MOTE] == 10, "TANK edits kept in a scene");
+    post(m, CMD_TRANSPORT, 1, 0, 0, 0); for (int f = 0; f < 60; f++) frame(m);
+    CHECK(music_view(m)->gen_on[GEN_RAIN], "START keeps TANK edits");
+    post(m, CMD_SCENE, scene_index("ACCRETION"), 0, 0, 0); for (int f = 0; f < 60; f++) frame(m);
+    CHECK(!music_view(m)->gen_on[GEN_RAIN], "loading a scene clears TANK edits");
+    music_init(m, 3);
+    post(m, CMD_SCENE, scene_index("SYZYGY"), 0, 0, 0); frame(m);
+    post(m, CMD_DRUMS_ON, 1, 0, 0, 0);
+    for (int f = 0; f < 20 * ORR_FPS; f++) frame(m);
+    CHECK(music_view(m)->drums_on, "DRUMS on kept in SYZYGY before 1:00");
+    /* 3b. STOP freezes the clock; START plays again */
+    post(m, CMD_TRANSPORT, 0, 0, 0, 0); frame(m);
+    int t0 = music_debug(m, 2, 0);
+    for (int f = 0; f < 90; f++) frame(m);
+    CHECK(music_debug(m, 2, 0) == t0 && music_view(m)->stopped, "STOP stops the clock");
+    post(m, CMD_TRANSPORT, 1, 0, 0, 0); for (int f = 0; f < 30; f++) frame(m);
+    CHECK(music_debug(m, 2, 0) > 0 && !music_view(m)->stopped, "START plays");
+    /* 5. a new recording does not inherit the replaced ring's mic sample */
+    music_init(m, 5);
+    piece_t *p = music_stage(m);
+    memset(p, 0, sizeof *p);
+    p->key = 2; p->scale = 0; p->bpm = 72;
+    for (int r = 0; r < 2; r++) {
+        p->ring[r].used = 1; p->ring[r].bars = 1; p->ring[r].nframes = 100; p->ring[r].momentum = 0.5f;
+        for (int i = 0; i < 100; i++) p->ring[r].f[i].energy = 200;
+        p->ring[r].has_sample = 1;
+    }
+    post(m, CMD_STAGE_IN, 0, 0, 0, 0); frame(m);
+    CHECK(music_debug(m, 3, 0) && music_debug(m, 3, 1), "loaded samples kept");
+    record_ring(m, 130, 0);                         /* replaces one of the two */
+    int nsamp = music_debug(m, 3, 0) + music_debug(m, 3, 1);
+    CHECK(nsamp == 1, "a new recording has no old sample (%d rings with one)", nsamp);
+}
+
 int main(void)
 {
     test_degree_grid();
@@ -358,6 +440,7 @@ int main(void)
     test_expansion();
     test_scenes();
     test_echo_answers();
+    test_review_fixes();
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

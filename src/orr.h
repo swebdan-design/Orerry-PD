@@ -25,7 +25,7 @@
 #define ORR_BLOCK       128                    /* samples per DSP block   */
 
 #define ORR_RINGS       4
-#define ORR_REC_RINGS   2          /* rings you can record: two, for the CPU (album scenes may use four) */
+#define ORR_REC_RINGS   2          /* rings that play: two, for the CPU, album included */
 #define ORR_GENS        9
 #define ORR_SCENE_GENS  5          /* album scenes script the first five    */
 #define ORR_VOICES      14

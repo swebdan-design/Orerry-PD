@@ -29,7 +29,7 @@ A tap (under 400 ms) navigates; holding for 500 ms acts.
 | Left   | focus to the previous item   | sample the microphone into the focused ring        |
 | Right  | focus to the next item       | (reserved)                                         |
 
-* **Focus** cycles LIVE → RING 1 → RING 2 → RING 3 → RING 4 → LIVE, skipping empty slots.
+* **Focus** cycles LIVE → RING 1 → RING 2 → LIVE, skipping empty slots.
 * **B + hold Down** opens TANK.
 * With LIVE focused the crank plays notes. With a ring focused it pushes that ring: clockwise adds momentum (2% per 10°), anticlockwise brakes it and pulls it up to 20 cents flat; the detune relaxes over about 10 s. While a ring is overdubbing, the crank plays notes into it.
 
@@ -43,7 +43,7 @@ Docking the crank hands the piece to album mode: the live voice stops taking inp
 
 ## TANK
 
-Up/Down picks a generator, the crank sets its density (one step per 30°), Left switches it off and Right on, **A opens its page**, B returns.
+Up/Down picks a generator, the crank sets its density (one step per 36°), Left switches it off and Right on, **A opens its page**, B returns.
 
 | Generator | What it plays | At the start |
 |-----------|---------------|--------------|
@@ -105,7 +105,7 @@ The top of the page is the grid: six drums (KICK, SNARE, CLAP, HAT, OPEN, TOM) b
 | PATTERN | Left/Right pick one of EMPTY, PULSE, DRIFT, BROKEN, HALF TIME, SPARSE; A loads it (it replaces your steps) |
 | STEPS | A edits the grid: the D-pad moves, A or the crank sets a step off, on or accented, B finishes |
 
-The steps and ON are saved with the piece (new pieces start with PULSE, drums off); LEVEL, SWING and TUNE with the settings. HAT cuts OPEN off, as on the 808. The album scenes have no drums.
+The steps and ON are saved with the piece (new pieces start with PULSE, drums off); LEVEL, SWING and TUNE with the settings. HAT cuts OPEN off, as on the 808. Only the album's bonus track, SYZYGY, has drums; turning DRUMS on or off there takes them over from the scene, as any TANK change does.
 
 ## SYNTH
 
@@ -166,4 +166,4 @@ The dead zone (2° a frame), the rock window (4 frames) and the crank speed rang
 
 ## Settings
 
-**START** plays from the top: an album scene restarts with your current mix and sound settings; your own piece restarts its rings from their first beat. **STOP** stops time: rings, generators and drums halt and every sound rings out.
+**START** plays from the top: an album scene restarts with your current mix and sound settings, and keeps any generators you changed in TANK; your own piece restarts its rings from their first beat. **STOP** stops time: rings, generators and drums halt and every sound rings out.

@@ -162,7 +162,7 @@ void scene_to_piece(const scene_t *s, piece_t *p)
     memcpy(p->pond, pond_garden, sizeof p->pond);
     memcpy(p->drums, drum_presets[1], sizeof p->drums);
     p->key = s->key; p->scale = s->scale; p->bpm = s->bpm;
-    int fpb = 7200 / s->bpm;
+    int fpb = 7200 / s->bpm;                 /* whole frames; ring_from makes up the rest */
     for (int r = 0; r < s->nrings && r < ORR_REC_RINGS; r++) {
         const scene_ring_t *sr = &s->ring[r];
         piece_ring_t *pr = &p->ring[r];

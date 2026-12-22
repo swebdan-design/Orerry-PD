@@ -1,7 +1,7 @@
 /*
  * ORRERY -- by Synth Centric
- * The engine: the live voice, the four rings, the five generators, album
- * scenes and endings.  It runs entirely inside the audio callback (host:
+ * The engine: the live voice, two rings, nine generators, the drums,
+ * album scenes and endings.  It runs entirely inside the audio callback (host:
  * inside the render loop), driven by a control frame every 735 engine samples
  * (30 a second) and a sixteenth-note clock for the generators.
  *
@@ -194,5 +194,7 @@ void     music_snapshot_now(music_t *m);  /* stage the piece from the update loo
 
 /* render a scene's ring gestures into a piece (used by the engine and tests) */
 void     scene_to_piece(const scene_t *s, piece_t *p);
+
+int music_debug(const music_t *m, int what, int i);   /* host tests only */
 
 #endif
