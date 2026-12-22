@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nightjar concept</title>
+<meta name="claude:search" content="Nightjar, a playable concept for a handheld flying game on Nintendo DS and Playdate. Pilot a black bat-winged jet over an endless low-polygon New York at night while a generative synth engine writes slow analogue brass music from your flight. Includes a working two-screen console, a black-and-white crank version, a building kit, colour nights and a build plan. Deep red poster look.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Limelight&family=Outfit:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--red:#8f170d;--deep:#5e0c08;--black:#140405;--cream:#ffe9cc;--moon:#ffc48f}
+*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth}
+body{margin:0;background:var(--red);color:var(--cream);font:17px/1.55 Outfit,Futura,sans-serif;overflow-x:clip}
+.band{padding:clamp(40px,6vw,84px) max(5vw,16px)}.in{max-width:1240px;margin:auto}
+h1,h2{font-family:Limelight,Georgia,serif;font-weight:400;line-height:1.05;margin:0 0 .5em;text-wrap:balance}h1{font-size:clamp(38px,5vw,52px)}h2{font-size:clamp(32px,4vw,44px)}
+h3{font-size:19px;font-weight:600;margin:0 0 2px}p{margin:0 0 1em;max-width:62ch}small,.note{font-size:14px;line-height:1.45}
+canvas{display:block;width:100%;height:auto}#bot{touch-action:none}a{color:var(--moon)}
+.hero{display:grid;gap:28px clamp(24px,4vw,56px);align-items:center;padding-top:clamp(24px,3vw,44px);background:repeating-conic-gradient(from 0deg at 68% 46%,#9c1c10 0 6deg,var(--red) 6deg 12deg)}
+.hero>*{width:100%}
+@media(min-width:1060px){.hero{grid-template-columns:minmax(260px,1fr) minmax(0,780px);max-width:none}.hero .say{justify-self:end;max-width:400px}.nights{grid-template-columns:repeat(3,1fr)!important}}
+kbd{font:600 14px Outfit,sans-serif;background:var(--black);padding:2px 8px;border-radius:4px;white-space:nowrap}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0 0 1em;font-size:15px}.keys dt,.keys dd{margin:0}
+.ds{outline:0;container-type:inline-size;max-width:780px;margin:auto;user-select:none;-webkit-user-select:none}
+.half{background:linear-gradient(#2c1213,#1a0708);border:2px solid #4b2320;padding:22px 16px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px}
+.lid{border-radius:26px 26px 6px 6px}.base{border-radius:6px 6px 26px 26px}.ds:focus-visible .half{border-color:var(--moon)}
+.hinge{height:24px;margin:0 9%;background:linear-gradient(#0b0203,#3a1a18 45%,#0b0203);border-inline:26px solid #240d0d}
+.glass{width:clamp(256px,54cqw,420px);background:#050102;padding:10px;border-radius:6px;box-shadow:inset 0 0 0 1px #3c1b19}
+.sp{display:grid;grid-template-columns:repeat(3,7px);gap:9px;justify-content:center}.sp i{width:7px;height:7px;border-radius:50%;background:#080102}
+.ds button{font:600 15px Outfit,sans-serif;color:var(--cream);background:#3d1a18;border:0;cursor:pointer;touch-action:none;box-shadow:inset 0 1px #6b3530,0 3px #0b0203}
+.ds button:active,.ds button.on{background:var(--red);transform:translateY(2px);box-shadow:none}button:focus-visible,a:focus-visible{outline:3px solid var(--moon);outline-offset:2px}
+.pad,.abxy{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);justify-content:center}
+.pad button{border-radius:5px}.abxy button{border-radius:50%;margin:1px}
+.sys{display:flex;gap:10px;justify-content:center;margin-top:16px}.sys button{min-height:44px;padding:0 12px;border-radius:22px;font-size:14px}
+@media(max-width:759px){.lid{grid-template-columns:1fr}.lid .sp{display:none}.half{padding:12px 8px;justify-items:center}.base{grid-template-columns:1fr 1fr}.base .glass{grid-column:1/-1;grid-row:1}.half .glass{padding:6px;width:min(100%,420px);justify-self:center}}
+@media(max-width:1059px){.hero{gap:0}.say{display:contents}.say>*{order:2}.say h1,.say h1+p{order:0}.play{margin-bottom:28px}}
+.meter{display:grid;grid-template-columns:1fr auto;gap:4px 12px;max-width:780px;margin:16px auto 0;font-size:15px}.bar{grid-column:1/-1;height:10px;background:var(--black)}.bar b{display:block;height:100%;background:var(--moon)}
+.dark{background:var(--black)}.deep{background:var(--deep)}
+.boards,.kit,.nights{display:grid;gap:28px 24px}.boards{grid-template-columns:repeat(auto-fit,minmax(264px,1fr))}.kit{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.nights{grid-template-columns:repeat(auto-fit,minmax(264px,1fr))}
+figure{margin:0}figure canvas+canvas{margin-top:8px}figcaption{margin-top:12px;font-size:15px;line-height:1.45}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:32px clamp(28px,5vw,72px)}
+.row{display:grid;grid-template-columns:1fr auto;margin-bottom:18px}.row .bar{background:#2f0705;margin-top:5px}.row small{grid-column:1/-1;margin-top:4px}
+table{width:100%;border-collapse:collapse;font-size:16px}th,td{text-align:left;padding:12px 16px 12px 0;border-bottom:1px solid #6d1a14;vertical-align:top}th{font-weight:600;color:var(--moon)}
+ol{padding-left:1.3em;margin:0}li{margin-bottom:14px;max-width:62ch}
+@media(max-width:600px){thead{display:none}tr{display:block;padding:12px 0;border-bottom:1px solid #6d1a14}td{display:block;border:0;padding:2px 0}td:first-child{font-weight:600;color:var(--moon)}}
+.snd{font:600 16px Outfit,sans-serif;min-height:48px;padding:0 22px;border:0;border-radius:24px;background:var(--cream);color:#3a0805;cursor:pointer}.snd:hover{background:#fff}.plain{background:var(--deep);color:var(--cream)}.plain:hover{background:#7a120c}
+.nights button{all:unset;cursor:pointer;display:block;width:100%}.nights button:focus-visible{outline:3px solid var(--moon)}.acts{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 1.2em}
+.boards{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}@media(min-width:760px){.kit{grid-template-columns:repeat(4,1fr)}}
+.yellow{background:#f5c21b;color:#241a02}.yellow a{color:#241a02}.yellow .note{max-width:70ch}
+.pdw{display:grid;gap:32px clamp(24px,4vw,56px);align-items:center;margin-bottom:44px}@media(min-width:1000px){.pdw{grid-template-columns:minmax(260px,1fr) minmax(0,720px)}}
+.pdh{outline:0;position:relative;background:linear-gradient(#ffd23a,#f0b608);border-radius:20px;padding:26px 26px 22px;margin-right:46px;box-shadow:0 0 0 2px #b98a04,0 14px 0 -2px #c99708;user-select:none;-webkit-user-select:none}.pdh:focus-visible{box-shadow:0 0 0 4px #241a02}
+.lcd{background:#26231c;padding:14px;border-radius:8px}.pdc{display:flex;justify-content:space-between;align-items:center;margin-top:18px;gap:12px}
+.pdh [data-k]{font:600 16px Outfit,sans-serif;background:#2a261c;color:#ffe9a8;border:0;cursor:pointer;touch-action:none}.pdh [data-k].on{background:#6b5a1d}.ab{display:flex;gap:14px}.ab button{width:54px;height:54px;border-radius:50%}.pdh .pad button{border-radius:4px}
+#crank{position:absolute;right:-46px;top:50%;width:92px;height:92px;margin-top:-46px;border-radius:50%;touch-action:none;cursor:grab;border:0;background:#0000}#crank i{position:absolute;left:41px;bottom:46px;width:10px;height:44px;background:#d9d6ce;border-radius:5px;transform-origin:50% 100%;transform:rotate(var(--a,0rad));box-shadow:0 0 0 1px #77736a}#crank i::after{content:"";position:absolute;top:-8px;left:-6px;width:22px;height:22px;border-radius:50%;background:#2a261c}#crank::before{content:"";position:absolute;inset:34px;border-radius:50%;background:#a39f94}
+@media(max-width:600px){.pdh{padding:16px 14px}.lcd{padding:8px}.pdh .pad{grid-template-columns:repeat(3,40px);grid-template-rows:repeat(3,40px)}}
+.map3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:22px 40px}.map3 p{margin:0}
+</style></head><body>
+<header class="band hero">
+ <div class="say"><h1>Nightjar</h1>
+  <p>Fly a bat-winged jet over an endless New York night. The city writes the music, and your flight plays it.</p>
+  <div class="acts"><button class="snd" aria-pressed="false">Turn music on</button><button class="snd plain" id="seed">New piece</button></div>
+  <dl class="keys"><dt><kbd>Arrows</kbd></dt><dd>Turn, climb and dive</dd><dt><kbd>Z</kbd> <kbd>X</kbd></dt><dd>Boost, brake</dd><dt><kbd>Enter</kbd></dt><dd>Menu: Fly, Score, Tune, Link</dd><dt><kbd>,</kbd> <kbd>.</kbd></dt><dd>Close or open the brass</dd></dl>
+  <p class="note">Click the console first to use the keyboard. Drag the ribbon on the lower screen to bend the lead. X changes the night and Y toggles the rain. It flies itself until you take over.</p>
+  <p class="note">A browser mock-up, not a ROM. It began as a handheld take on <a href="https://kainherz.artdecoart.workers.dev/">Nocturne : Deco by Kainherz</a>. All graphics are newly drawn.</p></div>
+ <div class="play"><div class="ds" id="ds" tabindex="0" aria-label="Playable handheld concept">
+  <div class="half lid"><div class="sp"></div><div class="glass"><canvas id="top" width="256" height="192" role="img" aria-label="Top screen: flying over the art deco city"></canvas></div><div class="sp"></div></div>
+  <div class="hinge"></div>
+  <div class="half base">
+   <div><div class="pad"><button data-k="up" style="grid-area:1/2" aria-label="Dive">▲</button><button data-k="left" style="grid-area:2/1" aria-label="Turn left">◀</button><button data-k="right" style="grid-area:2/3" aria-label="Turn right">▶</button><button data-k="down" style="grid-area:3/2" aria-label="Climb">▼</button></div></div>
+   <div class="glass"><canvas id="bot" width="256" height="192" role="img" aria-label="Touch screen: map, altitude and throttle"></canvas></div>
+   <div><div class="abxy"><button data-k="x" style="grid-area:1/2" aria-label="X: next night">X</button><button data-k="y" style="grid-area:2/1" aria-label="Y: rain on or off">Y</button><button data-k="a" style="grid-area:2/3" aria-label="A: boost or choose">A</button><button data-k="b" style="grid-area:3/2" aria-label="B: brake or back">B</button></div><div class="sys"><button data-k="start">Start</button></div></div>
+  </div></div>
+  <div class="meter"><span>Polygons this frame</span><span id="pc"></span><div class="bar"><b id="pb"></b></div><span>Vertices this frame</span><span id="vc"></span><div class="bar"><b id="vb"></b></div></div></div>
+</header>
+<section class="band dark"><div class="in"><h2>Hush, played like a wall of brass</h2><p>This is the real generative music code from Hush, compiled for the browser, not an imitation. A new style switch re-voices it after the big analogue synths of late-1970s film scores. Every note is composed as you fly, and no existing tune is quoted.</p>
+<div class="map3"><p><b>Brass that blooms.</b> Two detuned saw waves a voice, with a filter that opens slower than the volume.</p><p><b>A lead that sings.</b> One gliding voice scoops up to each note and holds it, with vibrato arriving late.</p><p><b>Weight, not a beat.</b> The drum kit is gone. A timpani-like hit lands under each new chord, in one huge hall.</p><p><b>Height.</b> Climb, and the chords slow and the hall grows. Dive, and the bass returns.</p><p><b>Place.</b> Midtown, downtown, the river and the park each change the scale. The Empire tower brings in a choir.</p><p><b>Touch.</b> The DS ribbon bends the lead. The Playdate crank opens the filter. Both light more windows.</p></div></div></section>
+<section class="band"><div class="in"><h2>Five modes, two screens each</h2><div class="boards" id="boards"></div></div></section>
+<section class="band deep"><div class="in"><h2>Manhattan as a kit of parts</h2><p>The island is a grid of wide avenues and short cross streets, with a river each side. Downtown, the low village, midtown towers, the park and uptown follow in order, then the island loops. Suspension bridges cross to low boroughs. Cab lights run up and down every avenue.</p><div class="kit" id="kit"></div><p class="note" style="margin-top:28px">The Nightjar's scalloped wings, twin prongs and black hull are a close homage to the film Batwing, not a copy of its model. Pale outlines use the DS's hardware edge marking, so a black jet stays visible at night.</p></div></section>
+<section class="band yellow"><div class="in"><div class="pdw"><div><h2>And on Playdate</h2><p>One bit suits this city. Fog turns to pale dots, towers to solid ink, and windows to bare paper.</p><p>The crank is the instrument. Wind it clockwise and the brass opens while dark windows light up across the skyline. Let go and both slowly fade.</p><div class="acts"><button class="snd" style="background:#241a02;color:#ffe9a8" aria-pressed="false">Turn music on</button></div><p class="note">Drag the crank round, or hold <kbd style="color:#ffe9a8">.</kbd> and <kbd style="color:#ffe9a8">,</kbd>. Both consoles share one flight.</p></div>
+<div class="pdh" id="pdh" tabindex="0" aria-label="Playable Playdate concept"><div class="lcd"><canvas id="pd" role="img" aria-label="Black and white view of the jet over New York"></canvas></div><div class="pdc"><div class="pad"><button data-k="up" style="grid-area:1/2" aria-label="Dive">▲</button><button data-k="left" style="grid-area:2/1" aria-label="Turn left">◀</button><button data-k="right" style="grid-area:2/3" aria-label="Turn right">▶</button><button data-k="down" style="grid-area:3/2" aria-label="Climb">▼</button></div><div class="ab"><button data-k="b" aria-label="B: brake or back">B</button><button data-k="a" aria-label="A: boost or choose">A</button></div></div><div id="crank" role="img" aria-label="Crank: drag round to open the brass"><i></i></div></div></div>
+<div class="nights" id="pdb"></div></div></section>
+<section class="band dark"><div class="in"><h2>Each night is a palette swap</h2><p>Six master colours repaint everything, so a new night costs almost no memory. Choose one to load it on the DS.</p><div class="nights" id="nights"></div></div></section>
+<section class="band"><div class="in"><h2>Which one to build</h2><p><b>Start with Playdate.</b> It has one screen, one player and a processor that can run the Hush synth's floating-point maths directly. The DS version is richer, but its music needs a second engine.</p><table><thead><tr><th></th><th>Nintendo DS</th><th>Playdate</th></tr></thead><tbody id="chg"></tbody></table></div></section>
+<section class="band deep"><div class="in cols"><div><h2>Does the DS version fit?</h2><div id="fit"></div></div>
+<div><h2>Build order</h2><ol><li><b>Playdate music test.</b> Hush's composer with fewer voices, on the device, measuring processor load.</li><li><b>Playdate skyline test.</b> Midtown at a steady 30 frames a second with the music running. If it misses, shorten the view into the fog.</li><li><b>Make it fly.</b> The jet, the crank, collisions and the full island.</li><li><b>DS port.</b> The same map and composer, with sampled brass and the two-screen cockpit.</li></ol><h3 style="margin-top:28px">Before release</h3><p>Redesign the jet. The Batwing belongs to DC and Warner Bros., and a bat-shaped jet over a dark city invites the comparison.</p></div></div></section>
+<script src="engine.js"></script><script src="ui.js"></script><script src="hush-wasm.js"></script><script src="sound.js"></script><script src="page.js"></script>
+</body></html>
