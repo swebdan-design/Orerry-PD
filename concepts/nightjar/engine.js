@@ -11,7 +11,7 @@ const DS = (() => {
     ['Brass', '#1c1004', '#c07818', '#140b04', '#f0ac38', '#fff4cc', '#fff0a0'],
     ['Newsprint', '#0c0c0e', '#8c8c90', '#08080a', '#c8c8cc', '#ffffff', '#ffffff'],
     ['Cherry Walk', '#1c0618', '#c04878', '#12040f', '#f088a8', '#fff0f4', '#ffd0a0'],
-    ['Playdate', '#101010', '#dcdcdc', '#000000', '#484848', '#ffffff', '#ffffff'],
+    ['Ink', '#101010', '#dcdcdc', '#000000', '#484848', '#ffffff', '#ffffff'],
   ].map(([name, ...c]) => { const [sky, fog, wall, glow, moon, win] = c.map(hex); return { name, sky, fog, wall, glow, moon, win }; });
 
   const screen = (w = 256, h = 192) => ({ w, h, px: new Uint8ClampedArray(w * h * 4).fill(255), z: new Float32Array(w * h), id: new Uint8Array(w * h) });
@@ -264,7 +264,7 @@ const DS = (() => {
   }
   // ---- Playdate: 1 bit a pixel. Greys snap to six clean 4x4 patterns, and depth jumps are inked as outlines
   const INK = [49, 47, 40], PAPER = [177, 174, 168];
-  function onebit(s) {
+  function onebit(s, ink = INK, paper = PAPER) {
     const W = s.w, H = s.h, out = new Uint8Array(W * H);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const i = y * W + x, l = s.px[i * 4], id = s.id[i]; let v;
@@ -274,7 +274,7 @@ const DS = (() => {
       if (!id && x && y && x < W - 1 && y < H - 1 && (s.id[i - 1] || s.id[i + 1] || s.id[i - W] || s.id[i + W])) v = 1;
       out[i] = v ? 1 : 0;
     }
-    for (let i = 0; i < W * H; i++) { const c = out[i] ? PAPER : INK; s.px[i * 4] = c[0]; s.px[i * 4 + 1] = c[1]; s.px[i * 4 + 2] = c[2]; }
+    for (let i = 0; i < W * H; i++) { const c = out[i] ? paper : ink; s.px[i * 4] = c[0]; s.px[i * 4 + 1] = c[1]; s.px[i * 4 + 2] = c[2]; }
   }
   return { NIGHTS, PARTS, AVE, ST, LOOP, RIVER, PARK, BRIDGE, zone, lots, mod, screen, put, blend, mix, clamp, hash, world, part, onebit, INK, PAPER, SIGNS };
 })();
