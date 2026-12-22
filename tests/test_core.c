@@ -107,8 +107,7 @@ static void test_record_snap(void)
     record_ring(m, 8, 0);   /* under half a second: dropped */
     int after = 0; for (int i = 0; i < ORR_RINGS; i++) after += music_view(m)->ring[i].used;
     CHECK(after == before, "short recordings are discarded");
-    record_ring(m, 120, 2); record_ring(m, 120, 3);
-    CHECK(record_ring(m, 120, 0) == 4, "a fifth ring replaces one: still four");
+    CHECK(record_ring(m, 120, 2) == ORR_REC_RINGS, "a third ring replaces one: still %d", ORR_REC_RINGS);
 }
 
 static void test_momentum(void)

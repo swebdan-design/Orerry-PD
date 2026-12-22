@@ -239,7 +239,9 @@ int eventHandler(PlaydateAPI *playdate, PDSystemEvent event, uint32_t arg)
     if (event == kEventInit) {
         pd = playdate;
         boot();
-    } else if (event == kEventPause || event == kEventLock || event == kEventTerminate) {
+    } else if (event == kEventLock || event == kEventTerminate) {
+        /* the piece and settings are written on lock and exit only: writing
+         * them when the system menu opens (kEventPause) held up the audio */
         ui_pause();
     }
     return 0;

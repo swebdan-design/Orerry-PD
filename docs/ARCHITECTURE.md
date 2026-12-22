@@ -120,6 +120,11 @@ Build 6's meter on the device, two rings and all nine generators: average load 4
 
 An 808-style step sequencer as the tenth TANK row, built for the CPU budget: the six drums are synthesised once at boot (`src/drums.c`: kick and tom from pitch-swept sines, snare from tones and noise, clap from three noise bursts, the hats from the 808's six inharmonic square waves, high-passed) into 2.5 s of 16-bit samples at the engine rate (about 110 KB). A hit is then a sample read with linear interpolation for TUNE: about a dozen instructions a sample, at most six hits (one per drum), outside the voice pool, so drums never steal a note. Steps fire on the engine's sixteenth, sample-accurate; SWING delays the off-beat steps by a sample count. Save version 4 (pattern and on/off in the piece), settings ORS5.
 
+## Build 10: two rings; the menu keeps playing
+
+* **Two recordable rings** (`ORR_REC_RINGS`), at Synth Centric's request after the device meter: each ring is a full synth voice and the rings were the load that tipped the device over. A third recording replaces the quieter ring; older pieces load their first two rings. Album scenes keep their authored rings (up to four).
+* **Nothing is written when the system menu opens.** The piece and the settings were saved on kEventPause; those file writes held up the audio, which is why the music stopped when the menu came up. They are now written on lock and exit only. While the menu is open the update loop stops, so the audio callback renders for itself (build 7's fallback).
+
 ## CPU estimate without hardware (tools/arm_cost.py)
 
 The engine built with the SDK's device flags, run under qemu-arm with instruction tracing (ETCH CRANK's method), steady state per second of audio. Instructions are exact; cycles per instruction on the Playdate (code and data in SDRAM behind small caches) are not, so the share of the 168 MHz core is given at CPI 1.0 / 1.5 / 2.5.

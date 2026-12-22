@@ -271,9 +271,9 @@ static void ring_clear(music_t *m, int i)
 
 static int ring_slot(music_t *m)
 {
-    for (int i = 0; i < ORR_RINGS; i++) if (!m->ring[i].used) return i;
+    for (int i = 0; i < ORR_REC_RINGS; i++) if (!m->ring[i].used) return i;
     int lo = 0;
-    for (int i = 1; i < ORR_RINGS; i++) if (m->ring[i].momentum < m->ring[lo].momentum) lo = i;
+    for (int i = 1; i < ORR_REC_RINGS; i++) if (m->ring[i].momentum < m->ring[lo].momentum) lo = i;
     chan_off(&m->ring[lo].ch, lo, 1.0f);       /* the replaced ring fades over 1 s */
     m->ring[lo].used = 0;
     return lo;
@@ -928,7 +928,7 @@ static void stage_in(music_t *m)
     m->drums_on = p->drums_on;
     memcpy(m->drums, p->drums, sizeof m->drums);
     m->dsp.dly_time_s = m->dly_beats * 60.0f / (float)m->bpm;
-    for (int i = 0; i < ORR_RINGS; i++) {
+    for (int i = 0; i < ORR_REC_RINGS; i++) {           /* older pieces: their first two rings */
         piece_ring_t *pr = &p->ring[i];
         if (!pr->used || pr->nframes == 0 || pr->nframes > ORR_MAX_RING_FRAMES) continue;
         ring_from(m, i, pr->f, pr->nframes, pr->bars, pr->momentum);
