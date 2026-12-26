@@ -1,0 +1,7 @@
+// node tests/tour.js : lets the autopilot play the whole game at speed, then presses buttons at random. Needs Playwright with Chromium.
+const { chromium } = require('playwright'), path = require('path')
+;(async () => { const b = await chromium.launch(), p = await b.newPage(), bad = []; p.on('pageerror', e => bad.push(e.message)); await p.goto('file://' + path.resolve(__dirname, '../concept/index.html'))
+  const r = await p.evaluate(() => { paused = true; go('start'); auto.on = true; const log = []; let last = '', t = 0; for (; t < 1200 * 30; t++) { step(1 / 30); if (t % 60 == 0) draw(); const s = S.mode + ' ' + S.w.id; if (s != last) log.push(round(t / 30) + 's ' + (last = s)); if (nLit() == 6 && S.cut.length == 8 && S.mode == 'space') break }
+    const finished = t < 1200 * 30; auto.on = false; let wrong = 0; for (const n of [...document.querySelectorAll('[data-go]')].map(b => b.dataset.go)) { go(n); for (let i = 0; i < 1500; i++) { if (i % 8 == 0) { const k = ['up', 'up', 'up', 'left', 'right', 'down', 'a', 'b', 'x', 'y', 'l', 'r'][random() * 12 | 0]; key[k] = !key[k]; if (key[k]) hit[k] = 1 } step(1 / 30); if (i % 60 == 0) draw(); if (!isFinite(P.x + P.y + P.z + cam.x)) wrong++ } for (const k in key) key[k] = 0 }
+    return { log, finished, wrong } })
+  console.log(r.log.join('\n')); const ok = r.finished && !r.wrong && !bad.length; console.log(ok ? 'ok: finished, then survived random buttons' : 'FAIL', r.wrong, bad); await b.close(); process.exit(ok ? 0 : 1) })()

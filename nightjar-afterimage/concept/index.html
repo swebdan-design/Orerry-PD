@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Nightjar Afterimage</title>
+<meta name="claude:search" content="Nightjar Afterimage, a playable concept for a two-screen handheld mech action game in dithered manga ink. Climb into a winged suit in a cyberpunk city kept in endless daylight, leave ink copies of yourself, and cut down five masts to bring back the night. Anime impact frames, cut-ins and speed lines, on a hot pink poster page.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Outfit:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--title:'Dela Gothic One',Impact,sans-serif;--ink:#170a26;--paper:#ffece2;--hot:#ff2370;--second:#2fd4ea;--shell:linear-gradient(#3a1d4d,#231033);--rim:#61397a;--key:#4a2760}
+.hero{background:radial-gradient(#170a26 26%,#0000 28%) 0 0/9px 9px,repeating-conic-gradient(from 3deg at 34% 42%,#ff2370 0 5deg,#ff4a88 5.2deg 7deg,#ff2370 7.2deg 11deg)}
+.hot{background:#ff2370;color:#170a26}.white{background:#ffece2;color:#170a26}h1{font-size:clamp(30px,3.6vw,42px)}h2{font-size:clamp(25px,3vw,34px)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--ink);color:var(--paper);font:17px/1.5 Outfit,Futura,sans-serif;overflow-x:clip}
+.band{padding:clamp(32px,4.5vw,64px) max(4vw,16px)}.in{max-width:1180px;margin:auto}
+.hero{padding-top:20px}.hero .in{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center}
+.card{background:var(--ink);padding:clamp(20px,2.6vw,34px);border-radius:6px}
+h1,h2{font-family:var(--title);font-weight:400;line-height:1.1;margin:0 0 12px;text-wrap:balance}h1{font-size:clamp(33px,4.3vw,50px)}h2{font-size:clamp(27px,3.3vw,38px)}
+h3{font-size:19px;font-weight:600;margin:0 0 4px}p{margin:0 0 12px;max-width:62ch}.note{font-size:14px;line-height:1.45}
+#unit{--w:clamp(256px,min(92vw - 44px,(100vh - 262px)/1.5),512px);width:calc(var(--w) + 44px);margin:auto;user-select:none;-webkit-user-select:none;scroll-margin:12px}
+.half{background:var(--shell);border:2px solid var(--rim);padding:16px 20px}.half:first-child{border-radius:22px 22px 6px 6px}.half:last-child{border-radius:6px 6px 26px 26px;padding-top:0}
+.hinge{height:14px;margin:0 9%;background:var(--ink);border-inline:22px solid var(--rim)}
+.lr{display:flex;justify-content:space-between;margin:0 -22px 12px}.lr button{min-height:32px;width:92px;border-radius:0 0 14px 4px;font-size:14px;touch-action:none}.lr button:last-child{border-radius:0 0 4px 14px}
+canvas{display:block;image-rendering:pixelated}.half canvas{width:var(--w);aspect-ratio:4/3;outline:7px solid #04040a;border-radius:2px}#bot{touch-action:none;cursor:crosshair}
+button{font:600 15px Outfit,sans-serif;border:0;cursor:pointer;min-height:44px;color:var(--paper);background:var(--key);box-shadow:inset 0 1px var(--rim),0 3px #04040a;border-radius:10px;padding:0 12px}
+button:active,button.on{background:var(--hot);color:var(--ink);box-shadow:none;transform:translateY(2px)}button:focus-visible{outline:3px solid var(--second);outline-offset:2px}
+.ctl{display:flex;justify-content:space-between;align-items:center;margin-top:16px}.pad,.face{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,38px);gap:2px}
+.pad button,.face button{min-height:0;padding:0;touch-action:none;border-radius:6px}.face{grid-template-rows:repeat(3,40px)}.face button{border-radius:50%;height:44px;margin-top:-2px}
+.mid{display:grid;gap:7px}.mid button{font-size:14px;min-height:36px;border-radius:20px}
+.go{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}.go button{background:var(--paper);color:var(--ink);box-shadow:0 3px var(--hot);padding:0 16px;font-size:16px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;margin:0 0 14px;font-size:16px}dt{font-weight:600;color:var(--second)}dd{margin:0}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px 22px;margin-top:22px}.cards canvas{width:100%;aspect-ratio:4/3;margin-bottom:12px;border-radius:3px}.cards p{font-size:16px;margin:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:20px clamp(28px,5vw,72px);margin-top:18px}
+.rows{list-style:none;margin:0;padding:0;font-size:16px}.rows li{padding:11px 0;border-bottom:1px solid;border-color:color-mix(in srgb,currentColor 28%,transparent);display:grid;grid-template-columns:8.5em 1fr;gap:12px}
+@media(max-width:860px){.hero .in{grid-template-columns:minmax(0,1fr)}.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 16px}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:440px){.half{padding-inline:14px}.lr{margin-inline:-16px}#unit{width:calc(var(--w) + 32px)}.pad,.face{grid-template-columns:repeat(3,40px)}.face button{height:40px}.ctl{flex-wrap:wrap;gap:14px 0}.mid{order:3;width:100%;grid-template-columns:repeat(3,1fr)}.mid button{padding:0 4px}.rows li{grid-template-columns:7em 1fr}}
+@media(max-width:380px){.cards{grid-template-columns:minmax(0,1fr)}}
+</style></head><body>
+<header class="band hero"><div class="in">
+<section id="unit" aria-label="Playable two-screen handheld">
+ <div class="half"><canvas id="top" width="256" height="192" role="img" aria-label="Upper screen: a winged black suit in a bright city"></canvas></div><div class="hinge"></div>
+ <div class="half"><div class="lr"><button data-k="l" aria-label="L: swap back to your oldest copy">L</button><button data-k="r" aria-label="R: slow time">R</button></div><canvas id="bot" width="256" height="192" role="img" aria-label="Touch screen: a map of lit and dark blocks, and the copies you have standing. Tap the copies to swap back."></canvas>
+ <div class="ctl"><div class="pad"><button data-k="up" style="grid-area:1/2" aria-label="Up">▲</button><button data-k="left" style="grid-area:2/1" aria-label="Left">◀</button><button data-k="right" style="grid-area:2/3" aria-label="Right">▶</button><button data-k="down" style="grid-area:3/2" aria-label="Down">▼</button></div>
+ <div class="mid"><button id="snd">Sound on</button><button id="auto">Autopilot</button><button id="pause">Pause</button></div>
+ <div class="face"><button data-k="x" style="grid-area:1/2" aria-label="X: get out of the suit">X</button><button data-k="y" style="grid-area:2/1" aria-label="Y: cut, or climb in">Y</button><button data-k="a" style="grid-area:2/3" aria-label="A: jump, wings">A</button><button data-k="b" style="grid-area:3/2" aria-label="B: dash and leave a copy">B</button></div></div></div>
+</section>
+<div class="card"><h1>Nightjar Afterimage</h1>
+<p>Halcyon Light has sold this city eleven years of daylight, and nobody has slept. Climb into the suit, cut down its five masts, and give everyone back the night.</p>
+<div class="go" role="group" aria-label="Jump to"><button data-go="start">Climb in</button><button data-go="city">Rooftops</button><button data-go="fight">Shoebill fight</button><button data-go="locks">Three locks</button><button data-go="last">Last mast</button><button data-go="night">Night</button></div>
+<dl><dt>Y</dt><dd>Cut. Every copy cuts with you</dd><dt>B</dt><dd>Dash, and leave a copy where you stood</dd><dt>A</dt><dd>Jump, kick off walls, and hold for wings</dd><dt>L</dt><dd>Swap back to your oldest copy</dd><dt>R</dt><dd>Hold to slow time</dd><dt>X</dt><dd>Get out and walk</dd></dl>
+<p class="note">Keys: arrows, Z for A, X for B, C for R, A for L, S for X, V for Y. Autopilot plays until you press something. It flashes when a cut lands.</p><p class="note">A browser mock-up at DS size, 256 × 192 a screen, not a ROM.</p></div>
+</div></header>
+<section class="band white"><div class="in"><h2>You fight beside where you just were</h2><p>Anime draws speed by leaving the last pose on the page. Here that drawing stays, takes hits for you, and swings when you swing.</p>
+<div class="cards"><div><canvas data-pic="three" width="256" height="192" role="img" aria-label="One cut, three blades"></canvas><h3>One cut, three blades</h3><p>Up to four copies stand for nine seconds each. Where you leave them is the whole game</p></div><div><canvas data-pic="shoebill" width="256" height="192" role="img" aria-label="Shoebill"></canvas><h3>Shoebill</h3><p>Its bill is a shield and it turns to face you. Let it face a copy, then cut the lamp on its back</p></div><div><canvas data-pic="starling" width="256" height="192" role="img" aria-label="Starling"></canvas><h3>Starling</h3><p>Quick, frail, and unable to tell you from a copy. Cut its shots and they fly back</p></div><div><canvas data-pic="suit" width="256" height="192" role="img" aria-label="The suit"></canvas><h3>The suit</h3><p>Wings, a long blade, and the pilot’s scarf grown to fit</p></div></div></div></section>
+<section class="band hot"><div class="in"><h2>The light is the enemy</h2><p>Nightjar has always been ink and night. This city starts as white paper, and you win by inking it in.</p>
+<div class="two"><ul class="rows"><li><b>Five masts</b><span>Each lights its own part of the map. Bring one down and those blocks go black</span></li><li><b>One, two, three locks</b><span>Each mast needs more locks cut in the same instant, so you must be in several places at once</span></li><li><b>Daylight</b><span>Machines see you from 85 metres</span></li><li><b>Dark</b><span>They see 24. Rest there and the suit mends</span></li></ul>
+<ul class="rows"><li><b>Stars</b><span>They come out as the masts fall, and the moon follows the third</span></li><li><b>Signs</b><span>Halcyon’s adverts are eyes that never close. In the dark, they do</span></li><li><b>Music</b><span>Each mast takes away part of the beat. Underneath there was a lullaby</span></li><li><b>Impact frames</b><span>A hit swaps ink and paper for an instant, which this look gets for free</span></li></ul></div></div></section>
+<section class="band"><div class="in"><h2>What this concept settles, and what it leaves open</h2>
+<div class="two"><ul class="rows"><li><b>Working now</b><span>Getting in and out, the city, both machines, five masts, the ending, free roaming after</span></li><li><b>No way to fail badly</b><span>If the suit breaks, you turn out to have been a copy</span></li></ul>
+<ul class="rows"><li><b>To build next</b><span>A rival suit that leaves copies of its own, and people who wake or sleep as you change the light</span></li><li><b>To test</b><span>Whether placing three copies under fire is a thrill or a chore</span></li></ul></div></div></section>
+<script src="core.js"></script><script src="pad.js"></script><script src="city.js"></script><script src="suit.js"></script><script src="sound.js"></script><script src="game.js"></script><script src="view.js"></script>
+<script>
+{ // portraits, on white paper with one cast shadow
+  setTint([3, 1, 5], [31, 28, 27], [31, 4, 14], [1, 21, 26]); for (const c of document.querySelectorAll('[data-pic]')) { const k = c.dataset.pic, big = k == 'shoebill', D = big ? 14 : k == 'starling' ? 5.4 : k == 'three' ? 11.5 : 7.6; aim(0, big ? 4.6 : k == 'starling' ? .6 : k == 'three' ? 3.6 : 3, -D, 0, .03); zb.fill(0); ib.fill(0); rd.fill(0); for (let y = 0; y < Y; y++) gb.fill(y > 158 && k != 'starling' ? 130 : 215, y * X, y * X + X)
+    const at = (x, z, h, F) => { B = flat(x, 0, z, h); show(F) }; if (big) { disc(0, .02, 0, 3.4); at(0, 0, PI - .55, Suit.walk[2]) } else if (k == 'starling') at(0, 0, PI - .5, Suit.starling); else if (k == 'suit') { disc(0, .02, 0, 1.8); at(0, 0, PI - .5, Suit.build(Suit.pose('idle'), .6, null, 1, .5)) } else { for (const [x, z] of [[-4.6, 3], [4.6, 3]]) { B = flat(x, 0, z, PI - .5); ghosts(Suit.build(Suit.pose('wind'), 0, -2, 1, .4), 9) } disc(0, .02, 0, 1.8); at(0, 0, PI - .5, Suit.build(Suit.pose('wind'), 0, null, 1, .6)) } ink(); c.getContext('2d').putImageData(im, 0, 0) }
+  go('start'); padStart() }
+</script>
+</body></html>

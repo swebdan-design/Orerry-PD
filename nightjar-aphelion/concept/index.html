@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Nightjar Aphelion</title>
+<meta name="claude:search" content="Nightjar Aphelion, a playable concept for a two-screen handheld space exploration game in dithered ink. Walk to a rocket on Earth, launch, orbit eight worlds and land on six of them. Every orbit you fly becomes a loop of music that keeps playing. A one-bit take on small-scale solar system games, on a deep blue and orange poster page.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Limelight&family=Outfit:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--title:Limelight,Georgia,serif;--ink:#081838;--paper:#e4efe8;--hot:#ff9430;--second:#ffb066;--shell:linear-gradient(#1c3168,#0f2048);--rim:#35509a;--key:#294182}
+.hero{background:radial-gradient(circle at 86% 108%,#ff9430 0 17vmax,#0000 17.1vmax),repeating-radial-gradient(circle at 86% 108%,#1d3f9e 0 6vmax,#2a52bd 6.05vmax 11.9vmax,#9fc0f0 12vmax 12.1vmax)}
+.sun{background:#ff9430;color:#081838}.blue{background:#1d3f9e}.sun b{font-weight:600}.blue b{color:#ffc48c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--ink);color:var(--paper);font:17px/1.5 Outfit,Futura,sans-serif;overflow-x:clip}
+.band{padding:clamp(32px,4.5vw,64px) max(4vw,16px)}.in{max-width:1180px;margin:auto}
+.hero{padding-top:20px}.hero .in{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center}
+.card{background:var(--ink);padding:clamp(20px,2.6vw,34px);border-radius:6px}
+h1,h2{font-family:var(--title);font-weight:400;line-height:1.1;margin:0 0 12px;text-wrap:balance}h1{font-size:clamp(33px,4.3vw,50px)}h2{font-size:clamp(27px,3.3vw,38px)}
+h3{font-size:19px;font-weight:600;margin:0 0 4px}p{margin:0 0 12px;max-width:62ch}.note{font-size:14px;line-height:1.45}
+#unit{--w:clamp(256px,min(92vw - 44px,(100vh - 262px)/1.5),512px);width:calc(var(--w) + 44px);margin:auto;user-select:none;-webkit-user-select:none;scroll-margin:12px}
+.half{background:var(--shell);border:2px solid var(--rim);padding:16px 20px}.half:first-child{border-radius:22px 22px 6px 6px}.half:last-child{border-radius:6px 6px 26px 26px;padding-top:0}
+.hinge{height:14px;margin:0 9%;background:var(--ink);border-inline:22px solid var(--rim)}
+.lr{display:flex;justify-content:space-between;margin:0 -22px 12px}.lr button{min-height:32px;width:92px;border-radius:0 0 14px 4px;font-size:14px;touch-action:none}.lr button:last-child{border-radius:0 0 4px 14px}
+canvas{display:block;image-rendering:pixelated}.half canvas{width:var(--w);aspect-ratio:4/3;outline:7px solid #04040a;border-radius:2px}#bot{touch-action:none;cursor:crosshair}
+button{font:600 15px Outfit,sans-serif;border:0;cursor:pointer;min-height:44px;color:var(--paper);background:var(--key);box-shadow:inset 0 1px var(--rim),0 3px #04040a;border-radius:10px;padding:0 12px}
+button:active,button.on{background:var(--hot);color:var(--ink);box-shadow:none;transform:translateY(2px)}button:focus-visible{outline:3px solid var(--second);outline-offset:2px}
+.ctl{display:flex;justify-content:space-between;align-items:center;margin-top:16px}.pad,.face{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,38px);gap:2px}
+.pad button,.face button{min-height:0;padding:0;touch-action:none;border-radius:6px}.face{grid-template-rows:repeat(3,40px)}.face button{border-radius:50%;height:44px;margin-top:-2px}
+.mid{display:grid;gap:7px}.mid button{font-size:14px;min-height:36px;border-radius:20px}
+.go{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}.go button{background:var(--paper);color:var(--ink);box-shadow:0 3px var(--hot);padding:0 16px;font-size:16px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;margin:0 0 14px;font-size:16px}dt{font-weight:600;color:var(--second)}dd{margin:0}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px 22px;margin-top:22px}.cards canvas{width:100%;aspect-ratio:4/3;margin-bottom:12px;border-radius:3px}.cards p{font-size:16px;margin:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:20px clamp(28px,5vw,72px);margin-top:18px}
+.rows{list-style:none;margin:0;padding:0;font-size:16px}.rows li{padding:11px 0;border-bottom:1px solid;border-color:color-mix(in srgb,currentColor 28%,transparent);display:grid;grid-template-columns:8.5em 1fr;gap:12px}
+@media(max-width:860px){.hero .in{grid-template-columns:minmax(0,1fr)}.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 16px}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:440px){.half{padding-inline:14px}.lr{margin-inline:-16px}#unit{width:calc(var(--w) + 32px)}.pad,.face{grid-template-columns:repeat(3,40px)}.face button{height:40px}.ctl{flex-wrap:wrap;gap:14px 0}.mid{order:3;width:100%;grid-template-columns:repeat(3,1fr)}.mid button{padding:0 4px}.rows li{grid-template-columns:7em 1fr}}
+@media(max-width:380px){.cards{grid-template-columns:minmax(0,1fr)}}
+</style></head><body>
+<header class="band hero"><div class="in">
+<section id="unit" aria-label="Playable two-screen handheld">
+ <div class="half"><canvas id="top" width="256" height="192" role="img" aria-label="Upper screen: a pilot in a long coat walking toward a rocket"></canvas></div><div class="hinge"></div>
+ <div class="half"><div class="lr"><button data-k="l" aria-label="L: look up">L</button><button data-k="r" aria-label="R: launch, or burn for the next world">R</button></div><canvas id="bot" width="256" height="192" role="img" aria-label="Touch screen: a chart of the ground or of the planets. Tap a planet to set course."></canvas>
+ <div class="ctl"><div class="pad"><button data-k="up" style="grid-area:1/2" aria-label="Up">▲</button><button data-k="left" style="grid-area:2/1" aria-label="Left">◀</button><button data-k="right" style="grid-area:2/3" aria-label="Right">▶</button><button data-k="down" style="grid-area:3/2" aria-label="Down">▼</button></div>
+ <div class="mid"><button id="snd">Sound on</button><button id="auto">Autopilot</button><button id="pause">Pause</button></div>
+ <div class="face"><button data-k="x" style="grid-area:1/2" aria-label="X: next world">X</button><button data-k="y" style="grid-area:2/1" aria-label="Y: climb in, get out, light a lamp">Y</button><button data-k="a" style="grid-area:2/3" aria-label="A: jump, glide, thrust">A</button><button data-k="b" style="grid-area:3/2" aria-label="B: run, brake, go down">B</button></div></div></div>
+</section>
+<div class="card"><h1>Nightjar Aphelion</h1>
+<p>Walk across a cold field to a rocket called the Tern, and leave. Eight worlds have gone quiet. Every orbit you fly cuts a loop of music, and it never stops playing.</p>
+<div class="go" role="group" aria-label="Jump to"><button data-go="start">Earth, on foot</button><button data-go="launch">Launch</button><button data-go="fly">Open space</button><button data-go="saturn">Saturn</button><button data-go="moon">Moon</button><button data-go="mars">Mars</button><button data-go="venus">Venus</button><button data-go="europa">Europa</button><button data-go="titan">Titan</button></div>
+<dl><dt>On foot</dt><dd>A jumps, and held it opens the coat. B runs, L looks up, Y climbs in</dd><dt>Ship</dt><dd>A climbs, B sinks, R leaves for orbit. It always sets itself down gently</dd><dt>Orbit</dt><dd>Up and down change height and speed. B goes down to land, A leaves</dd><dt>Space</dt><dd>Hold R to burn for the marked world. X, or a tap on the chart, picks another</dd></dl>
+<p class="note">Keys: arrows, Z for A, X for B, C for R, A for L, S for X, V for Y. Autopilot plays until you press something.</p><p class="note">A browser mock-up at DS size, 256 × 192 a screen, not a ROM.</p></div>
+</div></header>
+<section class="band sun"><div class="in"><h2>An orbit is a record</h2><p>In the first Nightjar your flight plays the music. Here it writes it. Each world holds sixteen notes in a ring, and your ship is the needle.</p>
+<div class="two"><ul class="rows"><li><b>One lap</b><span>Cuts the loop. It stays drawn round that world and keeps playing wherever you go</span></li><li><b>Low orbit</b><span>Fast and bright. Dive close and it jumps an octave</span></li><li><b>High orbit</b><span>Slow and deep, by Kepler’s real law</span></li><li><b>Eight loops</b><span>All at their own speeds, so the piece never quite repeats</span></li></ul>
+<ul class="rows"><li><b>Lamps</b><span>Each solid world has one dark lighthouse. Light it and you can see it blink from orbit</span></li><li><b>Footprints</b><span>They stay. Come back to the Moon and they are where you left them</span></li><li><b>Your route</b><span>Joining the six lamps draws a constellation, and its shape depends on the order you chose</span></li><li><b>Home last</b><span>Earth has a lamp too. It was on your chart the first morning</span></li></ul></div></div></section>
+<section class="band blue"><div class="in"><h2>Six places to stand, two to circle</h2><p>Gravity and air follow the real worlds, so the same coat and the same jump feel different each time you climb out.</p>
+<div class="cards"><div><canvas data-pic="earth" width="256" height="192" role="img" aria-label="Earth"></canvas><h3>Earth</h3><p>A launch field, a village, a coast. The coat glides</p></div><div><canvas data-pic="moon" width="256" height="192" role="img" aria-label="The Moon"></canvas><h3>The Moon</h3><p>No air to glide on, but an eight-metre jump. Earth hangs over the hills</p></div><div><canvas data-pic="mars" width="256" height="192" role="img" aria-label="Mars"></canvas><h3>Mars</h3><p>Stepped canyons and thin air. The coat only slows your fall</p></div><div><canvas data-pic="jupiter" width="256" height="192" role="img" aria-label="Jupiter"></canvas><h3>Jupiter</h3><p>Nowhere to land. The lowest, slowest loop of all</p></div><div><canvas data-pic="europa" width="256" height="192" role="img" aria-label="Europa"></canvas><h3>Europa</h3><p>Bright cracked ice under a huge Jupiter. The first footprints are yours</p></div><div><canvas data-pic="saturn" width="256" height="192" role="img" aria-label="Saturn"></canvas><h3>Saturn</h3><p>Nowhere to land. Your orbit cuts through the rings</p></div><div><canvas data-pic="titan" width="256" height="192" role="img" aria-label="Titan"></canvas><h3>Titan</h3><p>Thick air and little weight. Tap A and the coat flaps: you can fly</p></div><div><canvas data-pic="venus" width="256" height="192" role="img" aria-label="Venus"></canvas><h3>Venus</h3><p>Nearly Earth’s weight, in fog. The air is thick enough to glide a long way</p></div></div></div></section>
+<section class="band"><div class="in"><h2>What this concept settles, and what it leaves open</h2>
+<div class="two"><ul class="rows"><li><b>Working now</b><span>The whole trip: field, launch, eight orbits, six landings, six lamps, the ending</span></li><li><b>Load times</b><span>Only the drop from orbit needs one, so it is played as re-entry</span></li></ul>
+<ul class="rows"><li><b>To build next</b><span>People to meet in the village, and something to find inside each lighthouse</span></li><li><b>To test</b><span>Whether eight loops together sound like music or like traffic. That needs your ear</span></li></ul></div></div></section>
+<script src="core.js"></script><script src="pad.js"></script><script src="worlds.js"></script><script src="models.js"></script><script src="sound.js"></script><script src="game.js"></script><script src="view.js"></script>
+<script>
+{ // the eight portraits, each in its own ink
+  for (const c of document.querySelectorAll('[data-pic]')) { const w = byId(c.dataset.pic); tintTo(w); aim(0, 0, 0, 0, 0); wipe(0); stars(1); const g = w.ring ? 4.6 : 2.7; globe(w, [0, w.ring ? -w.R * .75 : 0, w.R * g], w.R, vec.unit([-.75, .4, -.6])); ink(); c.getContext('2d').putImageData(im, 0, 0) }
+  go('start'); padStart() }
+</script>
+</body></html>
