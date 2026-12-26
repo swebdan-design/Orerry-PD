@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Nightjar Noir</title>
+<meta name="claude:search" content="Nightjar Noir, a playable concept for a two-screen handheld open-world crime game in black, paper and one red. Steal cars and bikes, shoot out street lamps, dodge patrol cars in the dark, and break the line a detective follows across the map. Six jobs in a rainy 1940s city. A one-bit noir take on classic open-world driving games, on a black and deep red poster page.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Limelight&family=Outfit:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--red:#8f170d;--deep:#5e0c08;--black:#140405;--cream:#ffe9cc;--moon:#ffc48f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;color:var(--cream);font:17px/1.5 Outfit,Futura,sans-serif;overflow-x:clip;background:var(--black)}
+.band{padding:clamp(32px,4.5vw,64px) max(4vw,16px)}.in{max-width:1180px;margin:auto}
+/* the window blind: Nightjar's sunburst, seen from inside a rented office */
+.hero{padding-top:20px;background:linear-gradient(100deg,#140405 6%,#14040500 38% 72%,#140405 98%),repeating-linear-gradient(176deg,var(--red) 0 26px,#2a0706 30px 44px,var(--red) 48px)}
+.hero .in{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center}
+.card{background:var(--black);padding:clamp(20px,2.6vw,34px);border-radius:6px}
+h1,h2{font-family:Limelight,Georgia,serif;font-weight:400;line-height:1.08;margin:0 0 12px;text-wrap:balance}h1{font-size:clamp(36px,4.8vw,52px)}h2{font-size:clamp(28px,3.4vw,38px)}
+h3{font-size:19px;font-weight:600;margin:0 0 4px}p{margin:0 0 12px;max-width:62ch}.note{font-size:14px;line-height:1.45}
+#unit{--w:clamp(256px,min(92vw - 44px,(100vh - 262px)/1.5),512px);width:calc(var(--w) + 44px);margin:auto;user-select:none;-webkit-user-select:none;scroll-margin:12px}
+.half{background:linear-gradient(#2c1213,#1a0708);border:2px solid #4b2320;padding:16px 20px}.half:first-child{border-radius:22px 22px 6px 6px}.half:last-child{border-radius:6px 6px 26px 26px;padding-top:0}
+.hinge{height:14px;margin:0 9%;background:linear-gradient(#0b0203,#3a1a18 45%,#0b0203);border-inline:22px solid #240d0d}
+.lr{display:flex;justify-content:space-between;margin:0 -22px 12px}.lr button{min-height:32px;width:92px;border-radius:0 0 14px 4px;font-size:14px;touch-action:none}.lr button:last-child{border-radius:0 0 4px 14px}
+canvas{display:block;image-rendering:pixelated}.half canvas{width:var(--w);aspect-ratio:4/3;outline:7px solid #050102;border-radius:2px}#bot{touch-action:none;cursor:crosshair}
+button{font:600 15px Outfit,sans-serif;border:0;cursor:pointer;min-height:44px;color:var(--cream);background:#3d1a18;box-shadow:inset 0 1px #6b3530,0 3px #0b0203;border-radius:10px;padding:0 12px}
+button:active,button.on{background:var(--red);box-shadow:none;transform:translateY(2px)}button:focus-visible{outline:3px solid var(--moon);outline-offset:2px}
+.ctl{display:flex;justify-content:space-between;align-items:center;margin-top:16px}.pad,.face{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,38px);gap:2px}
+.pad button,.face button{min-height:0;padding:0;touch-action:none;border-radius:6px}.face{grid-template-rows:repeat(3,40px)}.face button{border-radius:50%;height:44px;margin-top:-2px}
+.mid{display:grid;gap:7px}.mid button{font-size:14px;min-height:34px;border-radius:20px}
+.go{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}.go button{background:var(--cream);color:#3a0805;box-shadow:0 3px #5e0c08;font-size:16px;padding:0 16px}.go button:hover{background:#fff}
+dl{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;margin:0 0 14px;font-size:16px}dt{font-weight:600;color:var(--moon)}dd{margin:0}
+.red{background:var(--red)}.deep{background:var(--deep)}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px 22px;margin-top:22px}.cards canvas{width:100%;aspect-ratio:4/3;margin-bottom:12px}.cards p{font-size:16px;margin:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:28px clamp(28px,5vw,72px)}
+.rows{list-style:none;margin:0;padding:0;font-size:16px}.rows li{padding:10px 0;border-bottom:1px solid #ffffff26;display:grid;grid-template-columns:8.5em 1fr;gap:12px}.rows b{color:var(--moon)}
+#jobs{list-style:none;margin:22px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px 32px}#jobs li{display:grid;grid-template-columns:60px 1fr;gap:14px}#jobs canvas{width:60px;height:52px;background:var(--black);border-radius:3px}#jobs p{font-size:16px;margin-bottom:6px}#jobs .part{color:var(--moon);font-weight:600}
+#tune label{display:flex;justify-content:space-between;font-weight:600;margin-top:12px}input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--moon)}input:focus-visible{outline:3px solid var(--moon)}#t-reset{margin-top:14px}
+@media(max-width:860px){.hero .in{grid-template-columns:minmax(0,1fr)}.cards,#jobs{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 16px}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){#jobs{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:440px){.half{padding-inline:14px}.lr{margin-inline:-16px}#unit{width:calc(var(--w) + 32px)}.pad,.face{grid-template-columns:repeat(3,40px)}.face button{height:40px}.ctl{flex-wrap:wrap;gap:14px 0}.mid{order:3;width:100%;grid-template-columns:repeat(4,1fr)}.mid button{padding:0 4px}.rows li{grid-template-columns:7em 1fr}}
+</style></head><body>
+<header class="band hero"><div class="in">
+<section id="unit" aria-label="Playable two-screen handheld">
+ <div class="half"><canvas id="top" width="256" height="192" role="img" aria-label="Upper screen: driving through a rainy city at night"></canvas></div><div class="hinge"></div>
+ <div class="half"><div class="lr"><button data-k="l" aria-label="L: shoot">L</button><button data-k="r" aria-label="R: slide, or aim">R</button></div><canvas id="bot" width="256" height="192" role="img" aria-label="Touch screen: a map of lit streets, your line and the detective's. Tap to mark a place."></canvas>
+ <div class="ctl"><div class="pad"><button data-k="up" style="grid-area:1/2" aria-label="Up">▲</button><button data-k="left" style="grid-area:2/1" aria-label="Left">◀</button><button data-k="right" style="grid-area:2/3" aria-label="Right">▶</button><button data-k="down" style="grid-area:3/2" aria-label="Down">▼</button></div>
+ <div class="mid"><button id="snd">Sound on</button><button id="auto">Autopilot</button><button id="tint">Ink</button><button id="pause">Pause</button></div>
+ <div class="face"><button data-k="x" style="grid-area:1/2" aria-label="X: lights, or change gun">X</button><button data-k="y" style="grid-area:2/1" aria-label="Y: get in, get out, rob">Y</button><button data-k="a" style="grid-area:2/3" aria-label="A: go, or shoot">A</button><button data-k="b" style="grid-area:3/2" aria-label="B: brake, or run">B</button></div></div></div>
+</section>
+<div class="card"><h1>Nightjar Noir</h1>
+<p>The city has impounded his jet. Six crimes buy it back, a piece at a time, in a town where the police can only see what the street lamps show them.</p>
+<div class="go" role="group" aria-label="Jump to"><button data-go="getaway">Getaway</button><button data-go="jump">Bridge jump</button><button data-go="herons">Shoot-out</button><button data-go="blackout">Blackout</button><button data-go="bike">Night post</button><button data-go="tail">Tail her</button></div>
+<dl><dt>Driving</dt><dd>A goes, B brakes, R slides, L shoots. X kills the headlights</dd><dt>On foot</dt><dd>A shoots, B runs, hold R to aim. X changes gun</dd><dt>Y</dt><dd>Get out, take any car or bike, or hold it at a till</dd><dt>Red</dt><dd>Whatever wants you, or whatever you want</dd></dl>
+<p class="note">Keys: arrows, Z for A, X for B, C for R, A for L, S for X, V for Y. Autopilot plays until you press something. Tap the map to mark a place.</p>
+<p class="note">A browser mock-up at DS size, 256 × 192 a screen, not a ROM.</p></div>
+</div></header>
+<section class="band red"><div class="in"><h2>Light is the wanted level</h2><p>Nightjar’s ink has only two states, so the whole game does too. You are lit, or you are not.</p>
+<div class="two"><ul class="rows"><li><b>Lit</b>Patrol cars see you from 78 metres, and witnesses call it in</li><li><b>Dark</b>The same patrol car has to be within about 20 metres</li><li><b>Headlights</b>They show you the road, and show everyone else you</li><li><b>Lamps</b>Every one is real. Shoot it, or drive through it, and that street goes black</li></ul>
+<ul class="rows"><li><b>Gunfire</b>Each shot lights you up for a moment. Only the cosh is quiet</li><li><b>Alleys</b>Every block has two, crossing in the middle. A car just fits</li><li><b>The El</b>Under the railway you cross a ladder of light and shadow</li><li><b>The map</b>It is drawn from the lamps, so it shows where to hide, and it changes as you break them</li></ul></div></div></section>
+<section class="band"><div class="in two"><div><h2>Two parallel lines</h2><p>Heat fades. Inspector Shrike does not. Once you are properly wanted, the map starts drawing the road you take. Then his pale car sets off from the start of it and drives every yard you drove, turning your line red behind him.</p><p>He never speeds and he never stops. Double back and you meet him.</p></div>
+<div><h3>How to get away</h3><ul class="rows"><li><b>Swap</b>Take a different car, in the dark, with no police watching. The line ends at the kerb</li><li><b>The Perch</b>Reach the lock-up unseen. It also mends the car and fills the guns</li><li><b>The cut</b>Jump the stuck drawbridge. It won’t break the line, but the patrol cars have to go round</li></ul></div></div></section>
+<section class="band deep"><div class="in"><h2>Six jobs, six pieces of the jet</h2><p>Drive or walk into a white marker to start one. They share the same streets, so a lamp you break stays broken until you next call at the Perch.</p><ul id="jobs"></ul></div></section>
+<section class="band"><div class="in"><h2>Anything with a door</h2><p>The desert machines stood tall. These sit low and heavy, with hooded eyes, folded-wing fenders and Nightjar’s white wing spots. Every one can be taken except the Shrike.</p>
+<div class="cards">
+<div><canvas data-pic="rook"></canvas><h3>Rook, the saloon</h3><p>Nobody ever remembers one. That is the point of it.</p></div>
+<div><canvas data-pic="kestrel"></canvas><h3>Kestrel, the coupé</h3><p>All bonnet. The fastest thing on four wheels, and the first to slide.</p></div>
+<div><canvas data-pic="cuckoo"></canvas><h3>Cuckoo, the taxi</h3><p>Turns tightly, and there is always another one.</p></div>
+<div><canvas data-pic="pelican"></canvas><h3>Pelican, the cash van</h3><p>Slow, and more than twice the weight of a saloon. It moves traffic.</p></div>
+<div><canvas data-pic="merlin"></canvas><h3>Merlin, the motorbike</h3><p>Quickest of all and fits down any alley. Two hits and it is over.</p></div>
+<div><canvas data-pic="wren"></canvas><h3>Wren, the post moped</h3><p>Tiny, nimble, and embarrassing in a chase.</p></div>
+<div><canvas data-pic="magpie"></canvas><h3>Magpie, the patrol car</h3><p>Black, white, and drawn to anything that shines.</p></div>
+<div><canvas data-pic="shrike"></canvas><h3>Shrike, the inspector</h3><p>A pale car in a black mask. The bird hangs its catch on thorns.</p></div>
+</div></div></section>
+<section class="band red"><div class="in two"><div><h2>Guns are light switches</h2><ul class="rows"><li><b>Cosh</b>Silent and dark. One swing for anyone who hasn’t noticed you</li><li><b>Snub</b>Accurate enough to pick off a lamp from a moving car</li><li><b>Typewriter</b>Fast, wild, and heard three blocks away</li><li><b>Broom</b>Clears a doorway. Useless across a street</li><li><b>Flashbulb</b>A press camera. Blinds everyone in front of you for about four seconds, and lights you perfectly</li></ul><p class="note" style="margin-top:16px">Aim is automatic. Guns pick armed people first and never bystanders; the cosh is less fussy. There is no blood. Whoever falls leaves a chalk outline.</p></div>
+<div><canvas data-pic="people" style="width:100%;aspect-ratio:4/3" role="img" aria-label="Five figures: him, a policeman, a Heron, and two passers-by"></canvas><p class="note" style="margin-top:12px">Him, the law, a Heron and two people who saw nothing.</p></div></div></section>
+<section class="band deep"><div class="in two"><div><h2>What would come next</h2><ul class="rows"><li><b>DS test</b>Midtown with six cars and the lamp map, built on the Nightjar Dunes ROM code</li><li><b>The red</b>The DS build draws in two colours today. A third needs one more palette entry and a mark on each red face</li><li><b>Hush</b>Let Nightjar’s music engine play the band. The trio here is a stand-in</li><li><b>Last page</b>Six pieces found, one jet on a rooftop, and Nightjar begins</li></ul></div>
+<div id="tune"><h2>Tune it while you drive</h2><p class="note">Changes apply at once and stay on this device.</p>
+<label for="t-grip">Grip <output id="o-grip">100%</output></label><input id="t-grip" type="range" min=".5" max="1.6" step=".05" value="1">
+<label for="t-power">Your power <output id="o-power">100%</output></label><input id="t-power" type="range" min=".6" max="1.6" step=".05" value="1">
+<label for="t-police">Police speed <output id="o-police">100%</output></label><input id="t-police" type="range" min=".5" max="1.5" step=".05" value="1">
+<label for="t-dark">Police eyesight <output id="o-dark">100%</output></label><input id="t-dark" type="range" min=".3" max="1.8" step=".05" value="1">
+<button id="t-reset">Reset</button></div></div></section>
+<script src="icons.js"></script><script src="draw.js"></script><script src="sound.js"></script><script src="city.js"></script><script src="fleet.js"></script><script src="drive.js"></script><script src="law.js"></script><script src="street.js"></script><script src="jobs.js"></script><script src="game.js"></script><script src="page.js"></script>
+</body></html>
