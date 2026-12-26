@@ -3,7 +3,8 @@ const { abs, min, max, floor, sin, cos, atan2, hypot, PI, sqrt, round, random, s
 const $ = i => document.getElementById(i), clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, fr = v => v - floor(v), an = a => a - TAU * round(a / TAU)
 const hash = (a, b, c) => { let h = Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791); h = Math.imul(h ^ h >>> 13, 1274126177); return (h >>> 16 & 255) / 256 }
 const rgb = (r, g, b) => (255 << 24 | b << 16 | g << 8 | r) >>> 0
-const X = 256, Y = 192, FL = 205, RED = -1, HAZE = 92
+const X = 256, Y = 192, RED = -1, HAZE = 92
+let FL = 205, ZM = 1        // the scope lengthens the lens; ZM keeps detail and haze in step with it
 const gb = new Uint8Array(X * Y), rd = new Uint8Array(X * Y), ib = new Uint8Array(X * Y), wet = new Uint8Array(X * Y), zb = new Float32Array(X * Y)
 const tctx = $('top').getContext('2d'), bctx = $('bot').getContext('2d'), im = tctx.createImageData(X, Y), bim = bctx.createImageData(X, Y), tb = new Uint32Array(im.data.buffer), bb = new Uint32Array(bim.data.buffer)
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
@@ -22,8 +23,8 @@ function tri(a, b, c, m) { let A = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1])
   const bx = (c[1] - a[1]) * A, by = -(c[0] - a[0]) * A, cx = -(b[1] - a[1]) * A, cy = (b[0] - a[0]) * A, fn = typeof m == 'function', red = m === RED
   for (let y = y0; y <= y1; y++) { const py = y + .5 - a[1]; let wb = (x0 + .5 - a[0]) * bx + py * by, wc = (x0 + .5 - a[0]) * cx + py * cy, on = 0
     for (let x = x0; x <= x1; x++, wb += bx, wc += cx) { const wa = 1 - wb - wc; if (wa < -1e-6 || wb < -1e-6 || wc < -1e-6) { if (on) break; continue } on = 1
-      const w = wa * a[2] + wb * b[2] + wc * c[2], i = y * X + x; if (w <= zb[i]) continue; const z = 1 / w; let v = red ? 255 : fn ? m((wa * a[3] + wb * b[3] + wc * c[3]) * z, (wa * a[4] + wb * b[4] + wc * c[4]) * z, z) : m
-      let r = red; if (v < 0) { r = 1; v = 255 } if (z > 46 && !r) { const f = min(.9, (z - 46) / 150); v = v > 236 && f < .55 ? 255 : mix(v, HAZE, f) } zb[i] = w; gb[i] = v; rd[i] = r ? 1 : 0; ib[i] = pid } } }
+      const w = wa * a[2] + wb * b[2] + wc * c[2], i = y * X + x; if (w <= zb[i]) continue; const z = 1 / w; let v = red ? 255 : fn ? m((wa * a[3] + wb * b[3] + wc * c[3]) * z, (wa * a[4] + wb * b[4] + wc * c[4]) * z, z / ZM) : m
+      let r = red; if (v < 0) { r = 1; v = 255 } if (z > 46 * ZM && !r) { const f = min(.9, (z / ZM - 46) / 150); v = v > 236 && f < .55 ? 255 : mix(v, HAZE, f) } zb[i] = w; gb[i] = v; rd[i] = r ? 1 : 0; ib[i] = pid } } }
 // place a model: B holds a position and three axes
 let B; const loc = (x, y, z) => [B.p[0] + B.r[0] * x + B.u[0] * y + B.f[0] * z, B.p[1] + B.r[1] * x + B.u[1] * y + B.f[1] * z, B.p[2] + B.r[2] * x + B.u[2] * y + B.f[2] * z]
 function show(F, off = 0) { for (const f of F) { pid = f[1] + off & 255; const p = []; let near = 0; for (let i = 2; i < f.length; i++) { const v = tocam(...loc(f[i][0], f[i][1], f[i][2])); if (v[2] > .3) near = 1; p.push(v) } if (near) poly(p, f[0]) } pid = 0 }
@@ -31,7 +32,7 @@ function axes(p, h, nose = 0, roll = 0) { const s = sin(h), c = cos(h); let f = 
 // the ink pass: greys snap to six dot patterns, and wherever one thing stands in front of another a paper line is drawn
 function ink() { for (let y = 0; y < Y; y++) for (let x = 0; x < X; x++) { const i = y * X + x, l = gb[i], d = ib[i], q = BAYER[(y & 3) * 4 + (x & 3)]; let v = l > 236 ? 1 : q < (l < 26 ? 0 : l < 58 ? 2 : l < 100 ? 4 : l < 150 ? 8 : l < 198 ? 12 : 14), r = rd[i]
     if (x && y && x < X - 1 && y < Y - 1) { const w = zb[i]; if (d) { if ((ib[i - 1] != d && w > zb[i - 1] * 1.05 && ib[i - 1]) || (ib[i + 1] != d && w > zb[i + 1] * 1.05 && ib[i + 1]) || (ib[i - X] != d && w > zb[i - X] * 1.05 && ib[i - X])) { v = 1; r = 0 } }
-      else if ((ib[i - 1] && zb[i - 1] > w) || (ib[i + 1] && zb[i + 1] > w) || (ib[i + X] && zb[i + X] > w) || (ib[i - X] && zb[i - X] > w)) { if (zb[ib[i - 1] ? i - 1 : ib[i + 1] ? i + 1 : ib[i + X] ? i + X : i - X] > .011) { v = 1; r = 0 } } }
+      else if ((ib[i - 1] && zb[i - 1] > w) || (ib[i + 1] && zb[i + 1] > w) || (ib[i + X] && zb[i + X] > w) || (ib[i - X] && zb[i - X] > w)) { if (zb[ib[i - 1] ? i - 1 : ib[i + 1] ? i + 1 : ib[i + X] ? i + X : i - X] * ZM > .011) { v = 1; r = 0 } } }
     tb[i] = v ? r ? RD : PP : IK } }
 const dot = (x, y, z, n, v, r = 0) => { x = floor(x); y = floor(y); const w = 1 / z; for (let b = y; b < y + n; b++) for (let a = x; a < x + n; a++) if (a >= 0 && a < X && b >= 0 && b < Y && w > zb[b * X + a] * .98) { const i = b * X + a; gb[i] = v; rd[i] = r; ib[i] = 0 } }
 function line3(a, b, v, r) { const p = tocam(...a), q = tocam(...b); if (p[2] < .5 && q[2] < .5) return; const c = p[2] < .5 ? [p, q] : [q, p]; if (c[0][2] < .5) { const t = (.5 - c[0][2]) / (c[1][2] - c[0][2]); for (let i = 0; i < 3; i++) c[0][i] = mix(c[0][i], c[1][i], t) } const [e, f] = c.map(v => [128 + FL * v[0] / v[2], 96 - FL * v[1] / v[2], v[2]]), n = min(400, max(abs(e[0] - f[0]), abs(e[1] - f[1])) | 0) + 1; for (let i = 0; i <= n; i++) { const t = i / n; dot(mix(e[0], f[0], t), mix(e[1], f[1], t), 1 / mix(1 / e[2], 1 / f[2], t), 1, v, r) } }

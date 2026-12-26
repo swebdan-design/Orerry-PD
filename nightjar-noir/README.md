@@ -11,7 +11,8 @@ Open `concept/index.html`. There is nothing to install or build.
 | `drive.js` | Handling, collisions, route finding and traffic. `TUNE` holds the main settings |
 | `law.js` | Who can see you, heat, patrol cars, and Inspector Shrike's line |
 | `street.js` | On foot, guns, bystanders, and getting in and out |
-| `jobs.js` | The six jobs, the Perch and the tills |
+| `snipe.js` | The rifle: ballistics, scope, breath, wind, rooftops and its contract |
+| `jobs.js` | The six jet jobs, the Perch and the tills |
 | `game.js`, `page.js`, `sound.js` | Camera, both screens and autopilot; buttons and cards; all the audio |
 
 Check the rules with `node tests/rules.js` (needs Playwright with Chromium).

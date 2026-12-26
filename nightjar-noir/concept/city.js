@@ -44,8 +44,8 @@ let beams = []
 function lamplight(x, z) { let v = 0; for (const b of beams) { const dx = x - b[0], dz = z - b[1]; if (b[4] > 3) { const d = hypot(dx, dz); if (d < b[3]) v = max(v, 1 - d / b[3]); continue } const f = dx * sin(b[2]) + dz * cos(b[2]), l = abs(dx * cos(b[2]) - dz * sin(b[2])); if (f > 0 && f < b[3] && l < f * b[4] + .9) v = max(v, 1 - f / b[3]) } return v }
 
 function street(clock) { const nb = beams.length, S_ = beams.map(b => sin(b[2])), C_ = beams.map(b => cos(b[2])); let red = 0
-  for (let y = 0; y < Y; y++) { const cy = (95.5 - y) / FL, dy = cy * cam.cp - cam.sp; if (dy > -.004) continue; const t = cam.y / -dy, q = (cam.cp + cy * cam.sp) * t, z = 1 / t; if (t > 330) continue
-    const fog = clamp((t - 46) / 150, 0, .9), f1 = t < 60, f2 = t < 28; let wx = cam.x + q * cam.s + (-127.5 / FL) * t * cam.c, wz = cam.z + q * cam.c + (127.5 / FL) * t * cam.s; const sx = t / FL * cam.c, sz = -t / FL * cam.s
+  for (let y = 0; y < Y; y++) { const cy = (95.5 - y) / FL, dy = cy * cam.cp - cam.sp; if (dy > -.004) continue; const t = cam.y / -dy, q = (cam.cp + cy * cam.sp) * t, z = 1 / t; if (t > 330 * ZM) continue
+    const fog = clamp((t / ZM - 46) / 150, 0, .9), f1 = t < 60 * ZM, f2 = t < 28 * ZM; let wx = cam.x + q * cam.s + (-127.5 / FL) * t * cam.c, wz = cam.z + q * cam.c + (127.5 / FL) * t * cam.s; const sx = t / FL * cam.c, sz = -t / FL * cam.s
     for (let x = 0; x < X; x++, wx += sx, wz += sz) { const i = y * X + x; if (zb[i] >= z) continue; let v, r = 0, w = 0
       const canal = wz > CZ0 && wz < CZ1 && !(BRIDGE.some(n => abs(wx - n * PITCH) < WALK)), sea = wx < -13 || wz < -13 || wx > SIZE + 13 || wz > SIZE + 13
       if (canal || sea) { const k = (cam.y + 4) / cam.y, ax = cam.x + (wx - cam.x) * k, az = cam.z + (wz - cam.z) * k; if (canal && (az > CZ1 && cam.z < wz || az < CZ0 && cam.z > wz)) v = fr((wx + wz) * .25) < .12 ? 60 : 20; else { const g = sin(ax * .7 + clock * 1.3 + sin(az * .31) * 2) * sin(az * 1.1 - clock); v = g > .72 ? 190 : g > .45 ? 40 : 6 } }
@@ -75,7 +75,7 @@ function blockBox(b, [x0, z0, x1, z1, y0, y1]) { const e = b.mats || (b.mats = [
   if (cam.x < x0) side(x0, z0, x0, z1, z0, z1, e[0]); if (cam.x > x1) side(x1, z0, x1, z1, z0, z1, e[1]); if (cam.z < z0) side(x0, z0, x1, z0, x0, x1, e[2]); if (cam.z > z1) side(x0, z1, x1, z1, x0, x1, e[3])
   if (cam.y > y1) QUAD(tocam(x0, y1, z0), tocam(x1, y1, z0), tocam(x1, y1, z1), tocam(x0, y1, z1), 26) }
 const flat = (x, y, z, h = 0) => ({ p: [x, y, z], r: [cos(h), 0, -sin(h)], u: [0, 1, 0], f: [sin(h), 0, cos(h)] })
-const view = (x, z, r, far) => { const dx = x - cam.x, dz = z - cam.z, f = dx * cam.s + dz * cam.c, l = abs(dx * cam.c - dz * cam.s); return f > -r && f < far && l < f * .66 + r * 1.35 + 1 ? max(.1, f) : 0 }
+const view = (x, z, r, far) => { const dx = x - cam.x, dz = z - cam.z, f = dx * cam.s + dz * cam.c, l = abs(dx * cam.c - dz * cam.s); return f > -r && f < far * ZM && l < f * 135 / FL + r * 1.35 + 1 ? max(.1, f / ZM) : 0 }
 const cube = (t, id, x0, y0, z0, x1, y1, z1) => [[t, id, [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]], [t, id, [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [t, id, [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [t, id, [x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]], [t, id, [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]]
 const LAMP = { on: [[0, 180, [-.07, 0, 0], [.07, 0, 0], [.05, 5.6, 0], [-.05, 5.6, 0]], [0, 181, [-.04, 5.5, 0], [.04, 5.6, 0], [.04, 5.85, 1.7], [-.04, 5.75, 1.7]], [255, 182, [-.32, 5.5, 1.4], [.32, 5.5, 1.4], [.32, 5.72, 1.4], [-.32, 5.72, 1.4]], [255, 182, [0, 5.5, 1.05], [0, 5.5, 1.85], [0, 5.74, 1.85], [0, 5.74, 1.05]]] }
 LAMP.off = LAMP.on.map(f => f[0] == 255 ? [0, ...f.slice(1)] : f)
