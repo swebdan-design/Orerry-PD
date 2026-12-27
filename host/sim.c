@@ -320,6 +320,7 @@ static int trailer(const char *dir)
 {
     char p[700];
     snprintf(p, sizeof p, "%s/trailer.gray", dir); vid = fopen(p, "wb");
+    snprintf(p, sizeof p, "%s/trailer.wav", dir); wav_open(p);   /* the sound of every frame, in step */
     vid_raw = 1;
     boot(2026);
     idle(46, 0); SHOT("title"); idle(160, 0);
@@ -353,9 +354,10 @@ static int trailer(const char *dir)
     ui_menu(2, VIEW_ALBUM); step(0, 0, 0);
     SHOT("album"); for (int i = 0; i < 7; i++) { tap(BTN_DOWN); idle(14, 0); }
     tap(BTN_A);
-    SHOT("albumplay"); idle(300, 1);
+    SHOT("albumplay"); idle(600, 1);
     SHOT("end");
     fclose(vid); vid = NULL;
+    wav_close();
     return 0;
 }
 
