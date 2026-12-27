@@ -78,9 +78,19 @@ static FILE *vid;
 static char caption[64];
 static uint8_t capfb[GFX_ROW * GFX_H];
 #define CAP_H 22
+static int vid_raw;          /* trailer: the bare screen, no caption strip */
+static long vframes;
 static void vid_frame(void)
 {
     static uint8_t gray[GFX_W * (GFX_H + CAP_H)];
+    vframes++;
+    if (vid_raw) {
+        for (int y = 0; y < GFX_H; y++)
+            for (int x = 0; x < GFX_W; x++)
+                gray[y * GFX_W + x] = (fb[y * GFX_ROW + (x >> 3)] & (0x80 >> (x & 7))) ? 255 : 0;
+        fwrite(gray, 1, GFX_W * GFX_H, vid);
+        return;
+    }
     for (int y = 0; y < GFX_H; y++)
         for (int x = 0; x < GFX_W; x++)
             gray[y * GFX_W + x] = (fb[y * GFX_ROW + (x >> 3)] & (0x80 >> (x & 7))) ? 255 : 0;
@@ -304,6 +314,51 @@ static int album(const char *dir)
     return 0;
 }
 
+/* footage for the trailer: the bare screen, with shot markers on stdout */
+#define SHOT(s) printf("SHOT %s %ld\n", s, vframes)
+static int trailer(const char *dir)
+{
+    char p[700];
+    snprintf(p, sizeof p, "%s/trailer.gray", dir); vid = fopen(p, "wb");
+    vid_raw = 1;
+    boot(2026);
+    idle(46, 0); SHOT("title"); idle(160, 0);
+    tap(BTN_A); idle(20, 0); tap(BTN_A); idle(20, 0); tap(BTN_A); idle(20, 0); tap(BTN_A);
+    SHOT("live"); crank(0, 70, 9.0f, 0); crank(BTN_A, 60, 12.0f, 0); crank(BTN_B, 60, 11.0f, 3); idle(40, 0);
+    hold(BTN_DOWN, 16);
+    SHOT("record"); crank(0, 70, 14.0f, 0); crank(BTN_A, 60, 10.0f, 0); crank(0, 40, 18.0f, 8);
+    hold(BTN_DOWN, 16);
+    SHOT("ring1"); idle(120, 0);
+    hold(BTN_DOWN, 16); crank(BTN_B, 90, 12.0f, 3); crank(BTN_A | BTN_B, 60, 9.0f, 0); hold(BTN_DOWN, 16);
+    SHOT("tworings"); idle(160, 0);
+    tap(BTN_RIGHT); idle(10, 0);
+    SHOT("push"); crank(0, 50, 22.0f, 0); idle(60, 0); tap(BTN_LEFT);
+    ui_menu(2, VIEW_TANK); step(0, 0, 0);
+    for (int g = 0; g < 5; g++) { tap(BTN_RIGHT); idle(4, 0); tap(BTN_DOWN); }
+    for (int g = 0; g < 5; g++) tap(BTN_UP);
+    SHOT("tank"); idle(130, 0);
+    ui_tour_tank(GEN_RAIN); step(0, 0, 0); tap(BTN_A); tap(BTN_RIGHT); tap(BTN_DOWN); for (int k = 0; k < 8; k++) tap(BTN_RIGHT);
+    SHOT("rain"); idle(160, 0); tap(BTN_B);
+    ui_tour_tank(GEN_SILT); step(0, 0, 0); tap(BTN_A); tap(BTN_RIGHT); tap(BTN_DOWN); for (int k = 0; k < 8; k++) tap(BTN_RIGHT);
+    SHOT("silt"); idle(200, 0); tap(BTN_B);
+    ui_tour_tank(ORR_GENS); step(0, 0, 0); tap(BTN_A); tap(BTN_RIGHT);
+    for (int k = 0; k < 4; k++) tap(BTN_DOWN);
+    for (int k = 0; k < 2; k++) tap(BTN_RIGHT);
+    tap(BTN_A);
+    SHOT("drums"); idle(160, 0); tap(BTN_B); tap(BTN_B);
+    ui_menu(2, VIEW_SYNTH); step(0, 0, 0);
+    SHOT("synth"); for (int k = 0; k < 6; k++) { tap(BTN_DOWN); crank(0, 6, 20.0f, 0); idle(8, 0); }
+    ui_menu(2, VIEW_MIXER); step(0, 0, 0);
+    SHOT("mixer"); crank(0, 30, 10.0f, 0); tap(BTN_DOWN); crank(0, 30, -10.0f, 0); idle(40, 0);
+    ui_menu(2, VIEW_ALBUM); step(0, 0, 0);
+    SHOT("album"); for (int i = 0; i < 7; i++) { tap(BTN_DOWN); idle(14, 0); }
+    tap(BTN_A);
+    SHOT("albumplay"); idle(300, 1);
+    SHOT("end");
+    fclose(vid); vid = NULL;
+    return 0;
+}
+
 static int soak(int minutes)
 {
     boot(99);
@@ -435,6 +490,7 @@ int main(int argc, char **argv)
     if (!strcmp(argv[1], "album") && argc > 2) return album(argv[2]);
     if (!strcmp(argv[1], "soak") && argc > 2) return soak(atoi(argv[2]));
     if (!strcmp(argv[1], "video") && argc > 2) return video(argv[2]);
+    if (!strcmp(argv[1], "trailer") && argc > 2) return trailer(argv[2]);
     if (!strcmp(argv[1], "launcher") && argc > 2) { launcher(argv[2]); return 0; }
     fprintf(stderr, "bad arguments\n");
     return 2;

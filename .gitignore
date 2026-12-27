@@ -4,3 +4,4 @@ build/
 Source/pdex.elf
 Source/pdex.so
 Source/pdex.bin
+trailer/
